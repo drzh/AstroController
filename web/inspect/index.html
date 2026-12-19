@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AstroController · Inspect</title>
+<link rel="stylesheet" href="/inspect.css">
+<link rel="icon" href="/icon.svg">
+<script type="module" src="/inspect.js"></script>
+</head>
+<body>
+<main>
+<header>
+ <img src="/icon.svg" alt=""><h1>AstroController</h1>
+ <b class="tag" data-t="title"></b>
+ <span class="grow"></span>
+ <button id="theme" disabled></button><button id="lang" disabled>EN</button>
+</header>
+<div class="panels">
+<section>
+ <div class="bar"><h2 data-t="equipment"></h2><button id="manage" disabled data-t="edit"></button></div>
+ <label><span data-t="profile"></span><select id="device" disabled></select></label>
+ <div class="spec"><span id="interface"></span><b id="network"></b></div>
+ <label><span data-t="test"></span><select id="scenario" disabled>
+  <option value="" data-t="normal"></option>
+  <option value="dec_timeout" data-t="missing"></option>
+  <option value="ra_invalid" data-t="corrupt"></option>
+ </select></label>
+ <button class="primary" id="scan" disabled data-t="run"></button>
+</section>
+<section>
+ <div class="bar"><h2 data-t="results"></h2><small id="age"></small></div>
+ <div class="spec"><span data-t="link"></span><b id="link" data-t="idle"></b></div>
+ <label class="trace"><input id="trace" type="checkbox"><span data-t="trace"></span></label>
+ <div class="axes">
+  <article id="ra"><div class="bar"><b>RA</b><small></small></div><strong>—</strong><div class="spec"><span>MC</span><b>—</b></div></article>
+  <article id="dec"><div class="bar"><b>DEC</b><small></small></div><strong>—</strong><div class="spec"><span>MC</span><b>—</b></div></article>
+ </div>
+ <div class="bar"><button id="clear" data-t="clear" disabled></button><button id="report" disabled data-t="report"></button></div>
+</section>
+</div>
+<footer>
+ <div><b data-t="blocked"></b><span data-t="warning"></span></div>
+ <button id="connect" disabled data-t="connect"></button>
+</footer>
+<p id="notice" role="status"></p>
+</main>
+<dialog id="editor" aria-labelledby="profileTitle">
+<form id="profileForm">
+ <div class="bar"><h2 id="profileTitle" data-t="profile"></h2><button type="button" data-close data-t="close"></button></div>
+ <div class="fields">
+  <label><span data-t="model"></span><select id="model"></select></label>
+  <label><span data-t="adapter"></span><select id="adapter"></select></label>
+  <label class="wide"><span data-t="name"></span><input id="name" required maxlength="32" autocomplete="off"></label>
+  <label><span data-t="address"></span><input id="ip" inputmode="decimal" autocomplete="off"></label>
+  <label><span data-t="port"></span><input id="port" type="number" min="1" max="65535" required></label>
+ </div>
+ <p id="help" data-t="metadata"></p>
+ <div class="bar">
+  <button type="button" id="forget" data-t="forget"></button>
+  <button type="button" id="duplicate" data-t="duplicate"></button>
+  <span class="grow"></span><button class="primary" id="save" data-t="save"></button>
+ </div>
+</form>
+</dialog>
+<dialog id="logView" aria-labelledby="logTitle">
+ <div class="bar"><h2 id="logTitle" data-t="report"></h2><button data-close data-t="close"></button></div>
+ <p data-t="redact"></p>
+ <pre id="log"></pre>
+ <a id="export" class="primary" data-t="export"></a>
+</dialog>
+</body></html>

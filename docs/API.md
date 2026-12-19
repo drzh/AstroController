@@ -1,0 +1,80 @@
+# 本地接口 v1
+
+## 会话
+
+仅允许 http://localhost 或 http://127.0.0.1 配合同一端口。浏览器先 GET /api/v1/session 取得一次性随机 token，30 秒内连接同源 /api/v1/ws，首条 JSON 为 `{"token":"…"}`。服务器发回第一个 state 后，REST 以 `Authorization: Bearer <token>` 认证。WebSocket 关闭使令牌过期，控制者离开触发断开。令牌不放在 URL。POST 和 WebSocket 必须提供同源 Origin，不开放 CORS。此机制只隔离浏览器来源和会话，本机程序仍可创建新会话。
+
+## Demo REST 路径（均相对 /api/v1）
+
+| 方法 | 路径 | 行为 |
+|---|---|---|
+| GET | status | 当前会话视角的状态 |
+| GET | capabilities | demo、hardware、version、leaseMs、limitMs |
+| GET / POST | config | 读取偏好或更新语言与主题，如 `{"schemaVersion":1,"language":"zh","theme":"night"}`，可选 en 与 day |
+| POST | connect | 从断开进入只读，取得两轴模拟版本 |
+| POST | authorize | 从只读进入 READY，独占控制 |
+| POST | disconnect | 控制者或只读状态下断开 |
+| POST | calibration | 修改模拟跟踪速率修正量 calibrationPPM，详见 v0.4 扩展 |
+| POST | tracking | mode 取 sidereal / solar / lunar / custom / off。south 为布尔值。custom 需 multiplier 0.1–2 |
+| POST | fail-stop | 控制者注入一次停止失败，虚拟电机保持旧速率 |
+| POST | stop | 任一认证客户端全部停止，无需请求体 |
+
+除 stop 和偏好外，POST 发送 JSON。动作名由路径指定。示意数据中的代次和时间须替换为实时值。
+
+```json
+{"generation":3,"seq":8,"sentAt":1797612345000,"mode":"custom","south":false,"multiplier":1.25}
+```
+
+## WebSocket
+
+认证后的 JSON 输入使用 action。manual 额外携带 direction（ra+、ra-、dec+、dec-）与 speed（整数 1–4）。每 100 ms 重发同方向同速度续租，必须递增 seq。release 结束手动操作并确认回中。interrupt 为控制者失焦等事件，stop 为所有已认证会话的紧急停止。停止类事件 stop 和 interrupt 不受序号和时钟限制。
+
+其余控制消息共用会话内严格递增的正整数 seq、最新 state.generation 及 Unix 毫秒 sentAt，时间差不得超过 500 ms。代次用于拦截停止前发出、停止后到达的消息。租约本身依据服务器单调时钟。消息上限 4096 字节。
+
+输出为 `{"state":{…},"error":"可选错误码"}`。connection 为 DISCONNECTED、READ_ONLY、READY 或 FAULT。owner 表示本会话有控制权。motion 为 OFF、TRACKING、MANUAL 或 UNKNOWN。neutralRequired 表示需松开。mode 与 rate 表示当前跟踪模式和有符号角秒/秒，direction、speed 表示手动方向和档位。position.ra、position.dec 为虚拟轴机械角度 [0,360)，versions 按 RA、DEC 排列。UNKNOWN 时不得将空方向或零速率解释为已停止。所有值均来自模拟，没有传感器可信度。
+
+REST 失败返回 `{"error":"…"}`。400 请求格式、401 未认证、403 来源或主机、404 未知路径、409 控制拒绝（stale、not_owner、busy、stop_failed 等）、429 会话数上限、500 配置保存失败。运动请求不自动重试。
+
+## v0.2 扩展
+
+GET 和 POST /api/v1/profile?id=… 共用现有会话。id 为 keyboard 或设备标识、映射标签、按钮和轴数量组成的 JSON 数组的 SHA-256（64 位小写十六进制）。不存在时返回 null。相同签名共用一份配置。POST 完整保存，schemaVersion 为 1。键盘 keys 按使能、上、下、左、右排列，使用 KeyboardEvent.code。
+
+手柄 buttons 的 13 项依次为开始、停止、切换模式、恒星、减速、加速、使能、主题、诊断、上、下、左、右。axes 的 6 项依次为摇杆 X/Y、HAT X/Y、八向 HAT、倍率微调。各自从零开始，-1 表示禁用，停止和使能必须保留。invertRA、invertDEC 为布尔值。deadZone 为 0.05 至 0.9，hysteresis 非负且小于 deadZone。按钮、轴各自不得重复，禁用项除外。
+
+POST /api/v1/simulate 仅限控制者。除通用控制字段外传 fault。fail-stop、lost-ack、drop-heartbeats 预设单次故障，空字符串取消。link-loss 和 link-loss-running 立即生效，后者返回 409 stop_failed 并推送 UNKNOWN。原 fail-stop 端点保留。WebSocket 状态中 fault 为预设值，leaseMs 和 limitMs 为手动租约与连续上限剩余毫秒。Android 宿主创建会话需 X-Demo-Key。
+
+## v0.3 扩展
+
+POST /api/v1/manual-policy 使用控制消息字段 generation、seq、sentAt 和布尔值 enabled。设置保存于偏好文件。无控制者时可预设，已授权时只允许控制者变更，MANUAL 或 UNKNOWN 时拒绝。更改后代次递增。GET config、GET status 及 WebSocket 状态提供 manualDuringTracking，旧配置缺失该字段时默认 true。通用配置写入不会改变该策略。
+
+MANUAL 状态的非零 rate 和 mode 表示基础跟踪仍在运行，direction 和 speed 表示临时调整。跟踪中关闭该选项时，manual 返回 manual_disabled。其他运动约束见 SAFETY.md。
+
+## v0.3.1 轴速度
+
+运动状态中的 axisRates.ra 和 axisRates.dec 为虚拟电机对轴位置积分时使用的有符号速度，单位为角秒/秒。与 rate（跟踪分量）和 speed（手动档位）区分。停止或状态未知时省略 axisRates，未知状态不得推断为零速。位置和倒计时各按 200 ms 周期推送变化，运动状态切换、错误及停止不等周期。手动续租仍为 100 ms，成功续租不再单独推送位置。
+
+## v0.4 扩展
+
+POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationPPM（−50000 至 50000，默认 0）。仅 OFF、无需回中且无其他控制者时允许。成功后代次递增，旧命令失效。GET config、GET status 及 WebSocket 状态返回该字段。旧版 schemaVersion 1 文件缺失时取 0，通用 config 写入保留该值。若偏好写盘失败返回 save_failed，本次运行中的值仍生效。
+
+跟踪分量 rate = 带半球符号的标称速率 × (1 + calibrationPPM / 1000000)。custom 的原倍率及修正后倍率都须在 [0.1, 2] 内。越界返回 invalid_multiplier 或 calibrated_range。手动速度在校准后叠加。界面使用未修正的测量值估算 ppm，公式为 round((标称速率绝对值 × 分钟数 / 60 / 累计转角度数 − 1) × 1000000)。
+
+## v0.5 Inspect 专用接口
+
+启动参数为 `--real`，Android 使用 Inspect 独立安装包。共用会话握手及来源检查，握手后 WebSocket 只用于维护会话，收到应用消息统一返回 read_only。任何设备收发都限于自动创建的回环样例。以下路径相对 /api/v1。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | capabilities | readOnly 为 true，hardware 和 motion 为 false。返回兼容组合及 BLOCKED_ON_HARDWARE 原因。 |
+| GET | status | connection 固定 DISCONNECTED，motion 固定 UNKNOWN。generation、busy、report 只描述当前会话的离线查询。 |
+| GET / POST | config | 获取独立档案及偏好。POST 仅更新 language、theme。 |
+| POST | device / forget | 保存或删除设备档案。字段为 name、model、adapter、ip、port。名称、型号和适配器共同标识实例。IP 可留空，端口范围 1–65535。 |
+| POST | sample | 发送下方 JSON 运行本机样例。不接受 IP、端口、原始报文或运动参数。 |
+| POST | disconnect | 取消当前离线查询、清空结果、递增 generation。 |
+| POST | connect | 固定返回 409 BLOCKED_ON_HARDWARE。其他控制写入返回 403 read_only。 |
+
+```json
+{"generation":1,"model":"cg5","adapter":"skyportal","scenario":"","trace":false}
+```
+
+另一个有效组合为 heq5 和 synscan。scenario 可为空、dec_timeout、ra_invalid。generation 取最新状态中的值，重复或过期请求返回 409 stale。每轴顺序查询版本与位置，共用 600 ms 超时。report 包含轴的 version、degrees、elapsedMs、sampledAt（Unix 毫秒）和可选 error。缺失的数值不表示零。界面 30 秒后隐藏旧读数，历史日志保留原时间。trace 为 true 时附加最多 48 条本次离线收发记录，每条最多 64 字节。报告不包含实例名称、网络地址或令牌。

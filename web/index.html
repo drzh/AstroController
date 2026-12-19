@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AstroController • DEMO</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+<header>
+ <img class="brand" src="/icon.svg" alt="">
+ <h1>AstroController</h1><strong class="demo">DEMO</strong>
+ <span class="grow"></span>
+ <button id="diagnose" data-i="diagnose"></button>
+ <button disabled id="theme" data-i="day"></button>
+ <button disabled id="lang">EN</button>
+</header>
+<section class="status">
+ <div><label data-i="mount"></label><b id="connection">—</b></div>
+ <div><label>RA / DEC · MC</label><b id="firmware">— / —</b></div>
+ <div><label data-i="motion"></label><b id="motion" role="status">—</b></div>
+ <span class="grow"></span>
+ <button id="connect" disabled data-i="connect"></button>
+ <button class="primary" id="authorize" disabled data-i="authorize"></button>
+</section>
+<div class="panels">
+<section class="panel tracking">
+ <h2><span data-i="tracking"></span><small id="current">—</small></h2>
+ <div class="row modeRow">
+  <label for="modeSelect" data-i="mode"></label>
+  <select id="modeSelect">
+   <option value="sidereal" data-i="sidereal"></option><option value="solar" data-i="solar"></option>
+   <option value="lunar" data-i="lunar"></option><option value="custom" data-i="custom"></option>
+  </select>
+ </div>
+ <div id="modes">
+ <button data-mode="sidereal"><svg viewBox="0 0 24 24"><path d="M10 3Q11 12 19 13Q11 14 10 23Q9 14 1 13Q9 12 10 3ZM19 1v7M15.5 4.5h7"/></svg><span data-i="sidereal"></span></button>
+ <button data-mode="solar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2m0-16-2 2M6 18l-2 2"/></svg><span data-i="solar"></span></button>
+ <button data-mode="lunar"><svg viewBox="0 0 24 24"><path d="M11 2a10 10 0 1 0 11 12A9 9 0 0 1 11 2Z"/></svg><span data-i="lunar"></span></button>
+ <button data-mode="custom"><svg viewBox="0 0 24 24"><path d="M2 7h5m5 0h10M2 17h10m5 0h5"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg><span data-i="custom"></span></button>
+ </div>
+ <div class="row">
+ <label for="multiplier" data-i="factor"></label>
+ <input id="multiplier" type="number" step="0.001" min="0.1" max="2" value="1" disabled> ×
+ <span class="grow"></span>
+ <select id="hemi" aria-label="Hemisphere"><option value="north" data-i="north"></option><option value="south" data-i="south"></option></select>
+ </div>
+ <div class="row rateRow">
+  <button id="calibrate" disabled aria-haspopup="dialog"><span data-i="calibrate"></span><small id="activePPM"></small></button>
+  <label data-i="target"></label><strong id="rate"></strong>
+ </div>
+ <label class="trackingOption"><input type="checkbox" id="manualDuringTracking" checked disabled><span data-i="manualDuringTracking"></span></label>
+ <button id="track" class="primary" disabled data-i="start"></button>
+</section>
+<section class="panel manual">
+ <h2><span data-i="manual"></span><small id="speed"></small></h2>
+ <div class="manualBody">
+ <div class="pad">
+ <button data-dir="dec+">▲<small>DEC+</small></button>
+ <button data-dir="ra-">◀<small>RA−</small></button>
+ <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13"/><circle cx="20" cy="20" r="3"/><path d="M20 1v12m0 14v12M1 20h12m14 0h12"/></svg>
+ <button data-dir="ra+">▶<small>RA+</small></button>
+ <button data-dir="dec-">▼<small>DEC−</small></button>
+ </div>
+ <div class="details">
+ <label data-i="position"></label>
+ <div>RA <b id="ra">—</b></div><div>DEC <b id="dec">—</b></div>
+ <div class="row"><button id="slower" aria-label="−">−</button><b id="step">1</b><button id="faster" aria-label="+">+</button></div>
+ <button id="touch" aria-pressed="false" data-i="touch"></button>
+ </div>
+ </div>
+ <p id="hint" data-i="hint"></p>
+</section>
+</div>
+<footer>
+ <div id="notice" role="status"></div>
+ <button id="stop" disabled><svg viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8Z"/><path fill="currentColor" d="M9 9h6v6H9z"/></svg><span data-i="stop"></span><kbd>ESC / B</kbd></button>
+</footer>
+</main>
+<dialog id="calibration" aria-labelledby="calTitle">
+ <h2><span id="calTitle" data-i="calTitle"></span><button id="cancelCalibration" data-i="close"></button></h2>
+ <div class="dialogBody">
+  <div class="row"><b id="calMode"></b><small id="calActive"></small></div>
+  <div class="preview">
+   <div><label data-i="nominal"></label><b id="beforeRate"></b></div>
+   <div><label data-i="corrected"></label><b id="afterRate"></b></div>
+   <div><label data-i="drift"></label><b id="drift"></b></div>
+  </div>
+  <div class="row">
+   <label for="ppm" data-i="correction"></label>
+   <input id="ppm" type="number" min="-50000" max="50000" step="1" required>
+   <button id="zeroPPM" data-i="resetPPM"></button>
+  </div>
+  <p data-i="calHint"></p>
+  <details>
+   <summary data-i="measure"></summary>
+   <p data-i="measureHint"></p>
+   <div class="row">
+    <label><span data-i="duration"></span><input id="minutes" type="number" value="30" min="0" step="any" required></label>
+    <label><span data-i="travel"></span><input id="degrees" type="number" min="0" step="any" required></label>
+    <button id="calculate" data-i="calculate"></button>
+   </div>
+  </details>
+ </div>
+ <div class="row"><small role="status" id="calNote"></small><button id="saveCalibration" class="primary" data-i="apply"></button></div>
+ <button id="calStop" class="primary" data-i="stop"></button>
+</dialog>
+<dialog id="diagnostics">
+ <h2><span data-i="diagnose"></span><button id="close" data-i="close"></button></h2>
+ <nav>
+  <button data-tab="live" data-i="live"></button>
+  <button data-tab="pad" data-i="pad"></button>
+  <button data-tab="keys" data-i="keys"></button>
+ </nav>
+ <div class="dialogBody">
+  <pre id="report"></pre>
+  <div id="live">
+   <p data-i="diagHint"></p>
+   <p data-i="mapping"></p>
+   <h3 data-i="faults"></h3>
+   <div class="faults">
+    <button id="fault" data-i="fault" disabled></button>
+    <button data-fault="lost-ack" data-i="lost-ack"></button>
+    <button data-fault="drop-heartbeats" data-i="drop-heartbeats"></button>
+    <button data-fault="link-loss" data-i="link-loss"></button>
+    <button data-fault="link-loss-running" data-i="link-loss-running"></button>
+    <button data-fault="" data-i="clearFault"></button>
+   </div>
+   <p data-i="faultHelp"></p>
+  </div>
+  <div id="mappingEditor" hidden>
+   <p id="missing" data-i="noPad"></p>
+   <div id="editor">
+    <p data-i="editHelp"></p>
+    <div id="bindings"></div>
+    <div id="tuning">
+     <label><span data-i="deadZone"></span><input id="deadZone" type="number" min=".05" max=".90" step=".01" required></label>
+     <label><span data-i="hysteresis"></span><input id="hysteresis" type="number" min="0" max=".89" step=".01" required></label>
+     <label><input type="checkbox" id="invertRA"><span data-i="invertRA"></span></label>
+     <label><input type="checkbox" id="invertDEC"><span data-i="invertDEC"></span></label>
+    </div>
+   </div>
+   <div class="row"><button id="defaults" data-i="defaults"></button>
+    <span id="mappingNote" role="status"></span>
+    <button class="primary" id="saveProfile" data-i="save"></button></div>
+  </div>
+ </div>
+ <button id="emergency" class="primary" data-i="stop"></button>
+</dialog>
+</body></html>

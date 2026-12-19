@@ -1,0 +1,42 @@
+// Package transport handles one bounded exchange on an already connected
+// stream or datagram socket. Only the offline fixture creates sockets.
+package transport
+
+import (
+	"context"
+	"io"
+	"net"
+	"time"
+)
+
+// Open must give each request its own reply channel. In particular, an
+// untagged datagram from a previous query cannot satisfy a new request.
+type Open func(context.Context) (net.Conn, error)
+
+func Exchange(ctx context.Context, c net.Conn, request []byte, read func(io.Reader) ([]byte, error)) ([]byte, error) {
+	defer c.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	deadline := time.Now().Add(time.Second)
+	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
+		deadline = end
+	}
+	if err := c.SetDeadline(deadline); err != nil {
+		return nil, err
+	}
+	n, err := c.Write(request)
+	if err != nil {
+		return nil, err
+	}
+	if n != len(request) {
+		return nil, io.ErrShortWrite
+	}
+	data, err := read(c)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return data, err
+}

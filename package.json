@@ -1,0 +1,7 @@
+{
+  "name":"astrocontroller",
+  "version":"0.5.0",
+  "private":true,
+  "scripts":{"test:e2e":"playwright test"},
+  "devDependencies":{"@playwright/test":"1.66.1"}
+}

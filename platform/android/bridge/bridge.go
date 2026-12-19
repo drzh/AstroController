@@ -1,0 +1,99 @@
+// Package bridge exposes separate Demo and read-only lifecycles to gomobile.
+package bridge
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"errors"
+	"net"
+	"net/http"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"astrocontroller/core/safety"
+	"astrocontroller/server"
+	"astrocontroller/simulator"
+)
+
+var lifecycle sync.Mutex
+var current *instance
+
+type instance struct {
+	app    *server.Server
+	srv    *http.Server
+	cancel context.CancelFunc
+}
+
+func Start(dir string) (string, error)         { return start(dir, false) }
+func StartReadOnly(dir string) (string, error) { return start(dir, true) }
+func start(dir string, inspect bool) (string, error) {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	if current != nil {
+		return "", errors.New("already started")
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	var app *server.Server
+	var sup *safety.Supervisor
+	if inspect {
+		app, err = server.NewReadOnly(port, filepath.Join(dir, "real", "devices.json"))
+	} else {
+		sup = safety.New(&simulator.Motor{Firmware: [2]string{"5.07", "5.07"}}, time.Now)
+		app, err = server.New(port, filepath.Join(dir, "demo", "preferences.json"), sup)
+	}
+	if err != nil {
+		l.Close()
+		return "", err
+	}
+	// A different local app must not be able to obtain a control session.
+	// The fragment never appears in HTTP request URLs.
+	key := rand.Text()
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := &http.Server{
+		BaseContext: func(net.Listener) context.Context { return ctx },
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/session" && subtle.ConstantTimeCompare([]byte(key), []byte(r.Header.Get("X-Demo-Key"))) != 1 {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+			app.ServeHTTP(w, r)
+		}),
+		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384,
+	}
+	current = &instance{app, srv, cancel}
+	go func() { _ = srv.Serve(l) }()
+	go func() {
+		if sup == nil {
+			return
+		}
+		ticker := time.NewTicker(25 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sup.Check()
+			}
+		}
+	}()
+	return "http://" + l.Addr().String() + "/#" + key, nil
+}
+
+func Stop() {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	if current == nil {
+		return
+	}
+	current.app.Shutdown()
+	current.cancel()
+	current.srv.Close()
+	current = nil
+}
