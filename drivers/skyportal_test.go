@@ -22,11 +22,15 @@ var inspectExchanges = [...]struct{ tx, rx string }{
 }
 
 func TestSkyPortalCapture(t *testing.T) {
-	for _, mode := range []string{"inspect", "missing_dec_version", "no_echo", "bad_checksum", "timeout", "wrong_axis"} {
+	for _, mode := range []string{"inspect", "slow_position", "missing_dec_version", "no_echo", "bad_checksum", "timeout", "wrong_axis"} {
 		t.Run(mode, func(t *testing.T) {
 			exchanges := inspectExchanges
 			// Two counts before wrap on RA, an actual zero (not missing) on DEC.
 			wantRA, wantDEC := 0xFFFFFE, 0
+			if mode == "slow_position" {
+				exchanges[2].rx = "3b06112001fff9ac24"
+				wantDEC = 0xfff9ac
+			}
 			if mode == "missing_dec_version" {
 				exchanges[1].rx = "3b0610200104821231"
 				exchanges[2].rx = "3b06112001fff9ac24"
@@ -71,6 +75,14 @@ func TestSkyPortalCapture(t *testing.T) {
 					}
 				}
 				bytes, _ := hex.DecodeString(s)
+				if i == 2 && mode == "slow_position" {
+					// The echo plus first reply byte arrived separately (capture packets 272 and 274).
+					if _, err := peer.Write(bytes[:7]); err != nil {
+						t.Fatal(err)
+					}
+					time.Sleep(1100 * time.Millisecond)
+					bytes = bytes[7:]
+				}
 				if i == 1 {
 					peer.Write(bytes[:4])
 					bytes = bytes[4:]
@@ -78,7 +90,7 @@ func TestSkyPortalCapture(t *testing.T) {
 				if _, err := peer.Write(bytes); err != nil {
 					t.Fatal(err)
 				}
-				if i == 0 && mode != "inspect" && mode != "missing_dec_version" {
+				if i == 0 && mode != "inspect" && mode != "slow_position" && mode != "missing_dec_version" {
 					if mode != "timeout" {
 						peer.Close()
 					}
@@ -89,7 +101,7 @@ func TestSkyPortalCapture(t *testing.T) {
 				t.Fatal("unexpected write")
 			}
 			r := <-done
-			if mode != "inspect" && mode != "missing_dec_version" {
+			if mode != "inspect" && mode != "slow_position" && mode != "missing_dec_version" {
 				if r.ra.Version != "" || r.ra.VersionError == "" || r.dec.Error != "skipped" || len(r.log) > 2 {
 					t.Fatal(r)
 				}
@@ -108,6 +120,9 @@ func TestSkyPortalCapture(t *testing.T) {
 				}
 			} else if r.dec.VersionError != "" || r.dec.Version != "5.07" || len(r.log) != 12 {
 				t.Fatal(r)
+			}
+			if r.ra.Position == nil || r.dec.Position == nil || r.ra.Position.Count != uint32(wantRA) || r.dec.Position.Count != uint32(wantDEC) || r.ra.Position.ReceivedAt < r.ra.SampledAt || mode == "slow_position" && r.dec.Position.ElapsedMS < 1000 {
+				t.Fatal("position receipt", r.ra.Position, r.dec.Position)
 			}
 			for i, e := range r.log {
 				pair := exchanges[i/3]

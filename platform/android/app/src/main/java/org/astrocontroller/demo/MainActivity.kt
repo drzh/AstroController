@@ -16,10 +16,14 @@ import org.astrocontroller.bridge.Bridge
 import org.astrocontroller.bridge.Display
 
 class MainActivity : Activity() {
+    private val jog = BuildConfig.BUILD_TYPE == "jog"
     private val diagnostic = BuildConfig.BUILD_TYPE in setOf("inspect", "stopcheck")
     private var browser: WebView? = null
 
-    private val input = ControllerInput { js -> browser?.evaluateJavascript(js, null) }
+    private val input = ControllerInput(
+        interrupt = { if (jog) Bridge.interruptJog() },
+        send = { js -> browser?.evaluateJavascript(js, null) }
+    )
     private val inputManager by lazy { requireNotNull(getSystemService(InputManager::class.java)) }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -61,7 +65,7 @@ class MainActivity : Activity() {
             }
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (diagnostic && request.isForMainFrame && request.hasGesture() && allowed(request.url)
+                    if ((diagnostic || jog) && request.isForMainFrame && request.hasGesture() && allowed(request.url)
                         && request.url.path == "/share" && allowed(Uri.parse(view.url ?: ""))) {
                         view.evaluateJavascript("document.getElementById('log').textContent") { result ->
                             val log = JSONTokener(result ?: "null").nextValue() as? String

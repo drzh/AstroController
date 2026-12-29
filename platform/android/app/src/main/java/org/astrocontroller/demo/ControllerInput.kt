@@ -7,19 +7,26 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 
-internal class ControllerInput(private val send: (String) -> Unit) : InputManager.InputDeviceListener {
+internal class ControllerInput(private val interrupt: () -> Unit, private val send: (String) -> Unit) : InputManager.InputDeviceListener {
     private val state = ControllerState()
     private val handler = Handler(Looper.getMainLooper())
     private val pulse = Runnable { publish() }
     private val devices = mutableSetOf<Int>()
 
+    private var previous = 0
+
     private fun publish() {
+        val buttons = state.buttons
+        if (interruptJog(previous, buttons)) interrupt()
+        previous = buttons
         handler.removeCallbacks(pulse)
         send(state.snapshot(System.currentTimeMillis()))
         if (state.active) handler.postDelayed(pulse, 90)
     }
 
     fun reset() {
+        interrupt()
+        previous = 0
         handler.removeCallbacks(pulse)
         state.clear()
         devices.clear()

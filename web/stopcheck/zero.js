@@ -2,6 +2,7 @@ import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ version:['版本','MC'],zeroTime:['零速','Zero'],timeout:['超时','Timeout'],invalid_reply:['回包错误','Invalid reply'],connection_lost:['连接中断','Disconnected'],cancelled:['已取消','Cancelled'],
  title:['双轴手动零速回执测试','Manual zero-rate test'],
  unknown:['运动状态未知','Motion unknown'],
  warning:['回执不能证明已停转。本测试不关闭跟踪，不能用于急停。','A reply cannot confirm a physical stop. Tracking may continue. Never use as an emergency stop.'],
@@ -31,6 +32,7 @@ if(key)history.replaceState(null,'',location.pathname)
 let token,socket,report,generation,ready=false,busy=false,lang='zh',theme='night',status='idle'
 const display=screenOption(api,!!key)
 const t=k=>strings[k][lang==='en'?1:0]
+const duration=ms=>(ms<.1?'<0.1':ms.toFixed(1))+' ms'
 const checks=['safeSetup','powerReady','exclusive','confirmZeroOnly']
 
 async function api(path,body){
@@ -57,6 +59,14 @@ function render(){
   const axis=report?.[id]
   $(id).querySelector('output').textContent=axis?.version || '—'
   $(id).querySelector('strong').textContent=busy?t('checking'):axis?t(axis.status):'—'
+  const timing=report?.timing?.[id]
+  const durations=[]
+  if(timing?.versionMs!=null)durations.push(t('version')+' '+duration(timing.versionMs))
+  if(timing?.manualZeroMs!=null)durations.push(t('zeroTime')+' '+duration(timing.manualZeroMs))
+  if(timing?.error)durations.push(t(timing.error))
+  const detail=$(id).querySelector('small')
+  detail.hidden=!durations.length
+  detail.textContent=durations.join(' · ')
  }
 }
 function disconnected(){

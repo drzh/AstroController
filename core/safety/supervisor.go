@@ -1,4 +1,4 @@
-// Package safety supervises Demo motion and the isolated manual-zero test.
+// Package safety supervises Demo, Zero Check and one-shot manual jogs.
 package safety
 
 import (
@@ -52,6 +52,7 @@ type Status struct {
 	Reason          string         `json:"reason"`
 }
 type Supervisor struct {
+	jog             *jogControl
 	mu              sync.Mutex
 	now             Clock
 	device          mount.Controller

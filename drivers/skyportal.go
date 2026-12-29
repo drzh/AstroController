@@ -41,6 +41,8 @@ func ReadSkyPortal(ctx context.Context, conn net.Conn, trace *Trace) (ra, dec Ax
 				break
 			}
 			result.Error = ""
+			now := time.Now()
+			result.Position = &PositionReceipt{ElapsedMS: float64(now.Sub(start)) / float64(time.Millisecond), Count: celestron.Count(data), ReceivedAt: now.UnixMilli(), Received: now}
 			degrees := celestron.Degrees(data)
 			result.Degrees = &degrees
 		}

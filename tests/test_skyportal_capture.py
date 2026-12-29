@@ -1,0 +1,46 @@
+import unittest
+
+from scripts.inspect_skyportal_capture import summarize
+
+
+def row(number, seconds, seq, data="", tx=False, flags="0x18"):
+    port = 2000 if tx else 40000
+    return f"{number}\t{seconds}\t{port}\t{seq}\t{len(data)//2}\t{flags}\t{data}\n"
+
+
+class CaptureTest(unittest.TestCase):
+    def test_split_frame_and_disconnect(self):
+        data = summarize([
+            row(268, "81.535978", 1, "3b03201101cb", True),
+            row(272, "83.201321", 1, "3b03201101cb3b"),
+            row(274, "84.328091", 8, "06112001fff9ac24"),
+            row(452, "96.115159", 7, "3b03201101cb", True),
+            row(463, "111.144478", 13, tx=True, flags="0x11"),
+        ])
+        self.assertEqual(data["positions"]["dec"][0]["count"], 0xfff9ac)
+        self.assertEqual(data["slowPositionReplies"][0]["ms"], 2792.113)
+        self.assertEqual(data["tcpClosePackets"], [463])
+        self.assertEqual(data["unmatchedPositionRequests"], {"dec": [452]})
+        self.assertEqual(data["motion"], "UNKNOWN")
+
+    def test_manual_zero_does_not_count_as_tracking_zero(self):
+        data = summarize([
+            row(44, 1, 1, "3b0420102400a8", True),
+            row(46, 2, 1, "3b0420102400a83b0410202401a7"),
+            row(369, 3, 8, "3b06201006003bb7d23b06201107000000c2", True),
+        ])
+        self.assertEqual(data["manualZeroRequests"], [{"packet": 44, "axis": "ra"}])
+        self.assertEqual([r["zero"] for r in data["trackingRequests"]], [False, True])
+
+    def test_invalid_capture(self):
+        for seq, payload in [(1, "3b"), (1, "3b0420102400a9"), (9, "3b0420102400a8")]:
+            with self.assertRaises(ValueError):
+                summarize([row(1, 0, seq, payload, True)])
+
+    def test_ambiguous_responses_have_no_measured_latency(self):
+        data = summarize([
+            row(1, 0, 1, "3b03201101cb3b03201101cb", True),
+            row(2, 2, 1, "3b03201101cb3b06112001fff9ac24"),
+        ])
+        self.assertEqual(data["ambiguousPositionAxes"], ["dec"])
+        self.assertEqual(data["slowPositionReplies"], [])

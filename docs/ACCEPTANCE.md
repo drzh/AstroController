@@ -1,3 +1,31 @@
+# v0.6.4 现场单轴点动 · 2026-12-28
+
+**离线验收通过，实机运动待验证。** 用户结束 v0.6.3 现场测试，未提交位置对比结果。本版按用户确认的范围，在独立 Android Jog 中提供四方向、固定低速、每轮一轴、按住点动和松开请求停止。无跟踪写入。开发机测试只用内存连接和本机回环，未连接 SkyPortal、CG-5 或 Retroid。
+
+| 项目 | 验收结果 |
+|---|---|
+| 协议证据 | 官方 App [抓包记录](PROTOCOL.md#v064-单轴点动)覆盖四方向 5 档和手动零速。1 档来自协议推导。v0.6.2 实机日志仅确认两轴 MC 5.07 和手动零速回执。离线抓包脚本 4 项测试通过。 |
+| 驱动和安全 | 内存连接核对四方向固定报文、活动轴优先、启动回执前松开、丢失与错误回执、断开。注入时钟验证固件与零速预检、按下复核、过期和冲突输入、500 ms 续期超时、2 秒上限、会话关闭与故障锁定。机械状态始终为 `UNKNOWN`。 |
+| 浏览器 | Linux 桌面 Chrome 的 Playwright 25/25 通过。含[逐次确认](jog-confirm.png)、[准备就绪](jog-ready.png)、触控和手柄模拟输入、失焦、B 键、超时、日志与[故障锁定](jog-fault.png)。截图均为模拟连接。 |
+| 桌面 | gofmt、go mod verify、go vet、Go 单元测试与 race 测试通过。Linux amd64 实跑 --demo 与 --real，核对参数限制和资源。Windows amd64 仅交叉编译，Windows 与 WSL 均未实跑。 |
+| Android | Go Mobile AAR 和 Gradle 离线构建通过。Kotlin 测试 Demo 3/3、Inspect 4/4、Zero Check 4/4、Jog 4/4。四款 APK 的 versionCode 为 11。核对了包名、权限、签名、arm64-v8a 和 x86_64 的内嵌页面和原生库。 |
+| 交付 | 中英文 README 的本地链接与示例命令核对一致。dist/SHA256SUMS 的 8 个文件与 dist/v0.6.3/SHA256SUMS 的 7 个文件通过校验。 |
+
+**现场待验收**　按[安装与操作说明](ANDROID.md#安装-jog)核实 Retroid 实体按键、触控、实际速度、方向及松开后的机械状态。遵守[安全限制](SAFETY.md#v064-现场点动)。停止信号可能无法送到，运动异常或无法确认停转时立即物理断电。禁止主动断网试验。
+
+# v0.6.3 位置对比与停转验证准备 · 2026-12-28
+
+**已完成离线验收。** 用户随后结束此版现场测试。[Retroid 位置对比](ANDROID.md#v063-位置对比)和实际屏幕常亮行为未收到现场验收记录。开发机未连接 SkyPortal 或电机。v0.6.2 的实机回执记录仍有效，本轮没有新增实机指令或实机运动授权。
+
+| 项目 | 验收结果 |
+|---|---|
+| 离线抓包分析 | [脚本](../scripts/inspect_skyportal_capture.py)通过 4 项测试。对用户提供的 PCAPdroid 文件流 5 核对出 27 条 RA 和 26 条 DEC 位置回复，7 次耗时超过 1 秒，5 条未匹配的 DEC 位置请求。所有 RA 速率请求载荷均非零，未取得断线后位置。[复核记录](PROTOCOL.md#v063-位置对比与断线记录) |
+| 读数与安全 | 内存通道实测两次确认仅有两个连接和 8 条原有查询。第二次读取不接受外部指定参考数值。跨零点、同值、半圈、首次缺失、过期、版本变化、离线来源与异常间隔均测试。分包位置回复在延迟 1.1 秒后仍能解析。Zero Check 按尝试阶段返回耗时，中断后不补发。 |
+| 浏览器 | Linux 桌面 Chrome 22/22 项 Playwright 通过。含[历史样例](inspect-pair.png)、[模拟实机对比](inspect-delta.png)、30 秒过期、取消后无请求、重新确认、日志导出和[模拟回执耗时](zero-replies.png)。 |
+| 构建 | gofmt、go mod verify、go vet、Go 单元与 race 测试通过。构建 Linux 和 Windows amd64，实际启动 Linux --demo 和 --real，核对静态资源与互斥参数。Windows 和 WSL 未实跑。 |
+| Android | Go Mobile AAR 与离线 Gradle 构建通过，Kotlin 测试 Demo 2/2、Inspect 3/3、Zero Check 3/3。三款 APK 的 versionCode 为 10，包名、权限和签名与上版一致。验证了两种 ABI 的网页资源和从 AAR 独立去除符号后的原生库。未在 Android 实机上安装本版。 |
+| 文档和产物 | 两版 README 的 27 个不同链接与 15 条命令一致。dist/SHA256SUMS 和 dist/v0.6.2/SHA256SUMS 各 7 项通过。 |
+
 # v0.6.2 屏幕常亮与手动零速回执测试 · 2026-12-28
 
 用户已确认现场条件，并单独授权在本套 CG-5 上逐次确认手动零速回执测试。已核对官方 App 抓包的[双轴手动零速请求和回执](PROTOCOL.md#双轴手动零速回执证据)。开发机只在内存和回环上测试，未连接 SkyPortal 或电机。

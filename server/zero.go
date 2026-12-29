@@ -13,11 +13,12 @@ import (
 
 type zeroReport struct {
 	safety.ZeroResult
-	Source   string        `json:"source"`
-	Scenario string        `json:"scenario"`
-	Version  string        `json:"appVersion"`
-	At       int64         `json:"at"`
-	Trace    drivers.Trace `json:"trace,omitempty"`
+	Timing   drivers.ZeroTimings `json:"timing"`
+	Source   string              `json:"source"`
+	Scenario string              `json:"scenario"`
+	Version  string              `json:"appVersion"`
+	At       int64               `json:"at"`
+	Trace    drivers.Trace       `json:"trace,omitempty"`
 }
 
 // Only the dedicated Android build supplies a live connector. Tests supply
@@ -59,7 +60,7 @@ func (x *inspection) verifyZero(w http.ResponseWriter, r *http.Request, id strin
 		if err != nil {
 			return nil, nil, err
 		}
-		return drivers.ZeroProbe{Conn: conn, Trace: trace}, func() { conn.Close() }, nil
+		return drivers.ZeroProbe{Conn: conn, Trace: trace, Timings: &out.Timing}, func() { conn.Close() }, nil
 	})
 	cancel()
 	x.mu.Lock()

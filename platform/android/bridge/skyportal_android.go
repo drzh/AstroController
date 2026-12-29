@@ -21,6 +21,10 @@ func StartInspect(dir string, wifi SkyPortalWiFi, display Display) (string, erro
 	return startSkyPortal(dir, "inspect", wifi, display)
 }
 
+func StartJog(dir string, wifi SkyPortalWiFi, display Display) (string, error) {
+	return startSkyPortal(dir, "jog", wifi, display)
+}
+
 func StartZeroCheck(dir string, wifi SkyPortalWiFi, display Display) (string, error) {
 	return startSkyPortal(dir, "stopcheck", wifi, display)
 }

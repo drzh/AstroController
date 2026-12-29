@@ -1,16 +1,19 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.2
+# AstroController v0.6.4
+
+**Android Jog can move a physical CG-5.** The fixed rate and actual stop behavior have not been verified on this mount. Use it only at the mount with immediate access to the power switch. Wireless loss can leave a motor running.
 
 Android Inspect can make a **single, manually confirmed read** of motor versions and axis positions on a CG-5 with SkyPortal WiFi. One scan on a Retroid Pocket 3 returned both axis positions and both firmware versions. **Zero Check** is a separate Android test that sends manual zero-rate commands to this specific CG-5. A reply cannot establish that the mount has stopped. The UI starts in Chinese. Choose **EN** to switch to English. Each app remembers its own preference.
 
 | App | Android debug build | Desktop flag | Purpose |
 |---|---|---|---|
-| Inspect | `dist/AstroController-inspect-debug.apk` | `--real` | Profiles, offline protocol tests and logs. Hardware reads are Android only. |
+| Jog | `dist/AstroController-jog-debug.apk` | — | One low-speed RA or DEC jog per confirmation. No tracking control. |
+| Inspect | `dist/AstroController-inspect-debug.apk` | `--real` | Profiles, offline tests, position comparison and logs. Hardware reads are Android only. |
 | Zero Check | `dist/AstroController-stopcheck-debug.apk` | — | One manual zero per axis after confirmation and two firmware checks. No tracking commands. |
 | Demo | `dist/AstroController-demo-debug.apk` | `--demo` | Gamepad, touch, simulated tracking and calibration |
 
-All three APKs can coexist. Update Demo and Inspect over v0.6.1 with the corresponding same-signed APK to keep settings. Zero Check installs separately. See [Android setup](docs/ANDROID.md). This workspace keeps previous builds in `dist/v0.6.1/`. On desktop, run one command from the project root and open the local URL shown.
+All four APKs can coexist. To keep settings, update each installed v0.6.3 app with its corresponding same-signed APK. See [Android setup](docs/ANDROID.md). This workspace keeps previous builds in `dist/v0.6.3/`. On desktop, run one command from the project root and open the local URL shown.
 
 ```bash
 ./dist/astrocontroller --real
@@ -20,9 +23,19 @@ All three APKs can coexist. Update Demo and Inspect over v0.6.1 with the corresp
 .\dist\AstroController.exe --real
 ```
 
+## Real manual control on Android
+
+Install [Jog](docs/jog-locked.png) separately. Demo is still simulated, Inspect still reads only and Zero Check is still limited to manual zeros. No app sets or clears physical tracking. v0.6.3 testing has ended without a device comparison result.
+
+1. Use only the verified CG-5, adapter and SkyPortal setup. With the telescope tube and counterweights removed, check cable and axis clearance. Stay next to the power switch. Confirm the mount is stationary and tracking is off. Close all other controller apps and check your own hotspot.
+2. Tap **Prepare jog** and complete the [on-site checklist](docs/jog-confirm.png). The app verifies both MC 5.07 versions and both manual zero replies. Wait for [Ready to jog](docs/jog-ready.png).
+3. Within 15 seconds, hold **one** on-screen arrow, or hold L2 first and then press one D-pad direction. Left and right request RA− and RA+. Up and down request DEC+ and DEC−. The signs denote command directions. The app rechecks the selected MC before sending the fixed rate 1 command. Use a brief press for the first trial.
+4. Release to request manual zero, or use **STOP JOG** or B. The app attempts zero on the active axis first and then the other. The 2-second command limit and 500 ms input watchdog depend on a working connection. **Cut physical power immediately if motion continues unexpectedly or stop is uncertain.** An acknowledgment cannot establish a mechanical stop.
+5. Check the mount directly. A failed start or stop reply after a move attempt [locks out this session](docs/jog-fault.png). Do not repeat a failed trial. Save **Log → Share log** and record the physical direction and stop separately. See [protocol evidence](docs/PROTOCOL.md#v064-单轴点动) and [safety limits](docs/SAFETY.md).
+
 ## Check the installed version
 
-All three apps show **v0.6.2** beside the logo before the local session starts. In Android Inspect the built-in CG-5 profile should show **CG-5 only** and an enabled **Read mount** button, even with Wi-Fi off. See the [expected startup screen](docs/inspect-ready.png). Wi-Fi is checked only after you confirm a read.
+All four apps show **v0.6.4** beside the logo before the local session starts. In Android Inspect the built-in CG-5 profile should show **CG-5 only** and an enabled **Read mount** button, even with Wi-Fi off. See the [expected startup screen](docs/inspect-ready.png). Wi-Fi is checked only after you confirm a read.
 
 If Inspect startup fails, the footer identifies the step. **Retry startup** only reopens the local session. The older “Hardware unavailable” message could appear when a WebView failed to populate the profile list. Desktop Inspect continues to support offline tests only.
 
@@ -39,13 +52,21 @@ Tap **Keep screen on** (**Keep on** in compact view) in the header. It defaults 
 
 [Confirmation screen](docs/inspect-confirm.png) · [Protocol evidence](docs/PROTOCOL.md) · [Safety limits](docs/SAFETY.md)
 
+## Compare two CG-5 readings
+
+**Offline example.** In Inspect choose CG-5, select **CG-5 captured positions** and tap **Run offline test**. The [comparison](docs/inspect-pair.png) uses two positions per axis from the official app capture. The source is `capture`. No device connection is opened and no new packets are recorded. A historical example never becomes the reference for a live reading.
+
+**Android Inspect.** Use the same verified mount and hotspot for both readings. Keep the mount stationary and tracking off. After a complete **Read once**, tap **Compare → Read again…** and confirm the next read within 30 seconds. The normal **Read mount** button also works. Each tap opens a new confirmation. The app never polls. A single position reply can take up to 3 seconds within the existing 7-second scan limit.
+
+The [results screen](docs/inspect-delta.png) shows the two 24-bit counts, time between position replies, signed change and mean change per second. It assumes less than half a turn. Communication delays can affect the estimate. Equal counts cannot establish a physical stop. A failed read, expired reference, profile change, clearing the results or leaving the session breaks the pair. Save the second diagnostic log to keep both counts.
+
 ## Zero Check on Android
 
 **Only for the verified CG-5 and SkyPortal setup.** Do not use this test as an emergency stop. It cannot disable tracking. The [first device log](docs/PROTOCOL.md#zero-check-双轴实机回执) shows a reply from each axis. Motion remains unknown. The [example screen](docs/zero-replies.png) uses simulated replies.
 
 1. Keep the mount stationary with tracking off. Remove the tube and counterweights, check both axes and cables for clearance, and stay within reach of physical power. Close other mount clients and verify your own SkyPortal hotspot.
 2. Open [Zero Check](docs/zero-ready.png), optionally select **Log frames**, then tap **Review test**. Check all four items on the [confirmation screen](docs/zero-confirm.png) for this run. **Cancel** sends nothing. **Send once** checks RA and DEC firmware on the same connection. Only if both return 5.07 does it send one manual zero to RA, then one to DEC after a valid RA reply.
-3. The first failure ends the test. There is no automatic retry. Check the mount directly. Motion stays **unknown** even with both replies. Use **Log → Share log** before leaving the app. Look for `manual_zero_ack` and per-axis `ack` values.
+3. The first failure ends the test. There is no automatic retry. Check the mount directly. Motion stays **unknown** even with both replies. Use **Log → Share log** before leaving the app. Look for `manual_zero_ack` and per-axis `ack` values. Each axis also shows the time spent on its version and manual zero requests. These durations include communication and reply validation.
 
 ## Offline diagnostics
 

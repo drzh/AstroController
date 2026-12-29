@@ -11,8 +11,8 @@ android {
         applicationId 'org.astrocontroller.demo'
         minSdk 26
         targetSdk 35
-        versionCode 9
-        versionName '0.6.2'
+        versionCode 11
+        versionName '0.6.4'
         manifestPlaceholders = [appLabel: 'AstroController DEMO']
     }
     buildFeatures { buildConfig = true }
@@ -24,6 +24,12 @@ android {
             versionNameSuffix '-inspect'
             manifestPlaceholders = [appLabel: 'AstroController Inspect']
         }
+        jog {
+            initWith debug
+            applicationIdSuffix '.jog'
+            versionNameSuffix '-jog'
+            manifestPlaceholders = [appLabel: 'AstroController Jog']
+        }
         stopcheck {
             initWith debug
             applicationIdSuffix '.stopcheck'
@@ -32,6 +38,11 @@ android {
         }
     }
     sourceSets {
+        testJog { java.srcDirs = ['src/testInspect/java'] }
+        jog {
+            java.srcDirs = ['src/inspect/java']
+            manifest.srcFile 'src/inspect/AndroidManifest.xml'
+        }
         testStopcheck { java.srcDirs = ['src/testInspect/java'] }
         stopcheck {
             java.srcDirs = ['src/inspect/java']

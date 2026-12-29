@@ -1,0 +1,65 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#090405;--sheet:#1b0c0e;--surface:#2b1014;--active:#41161a;--text:#ffafa1;--muted:#e18172;--act:#ff6e59;--line:#72312c;--ink:#220706}
+:root.day{color-scheme:light;--bg:#eaf0f6;--sheet:#fff;--surface:#f1f6fc;--active:#dceaff;--text:#122a45;--muted:#425d78;--act:#1559aa;--line:#bacce0;--ink:white}
+body{margin:0;background:var(--bg);color:var(--text);font:clamp(12px,min(2vw,3.6vh),18px)/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none}
+main{width:97%;max-width:1100px;margin:auto;height:100vh;max-height:740px;display:grid;grid-template-rows:auto 1fr auto;padding:1.6vh 0;gap:1.6vh}
+header,footer,.row,label{display:flex;align-items:center;gap:.6em}
+footer,.row{justify-content:space-between}
+.grow{flex:1}
+img{width:2em;border-radius:25%}
+:root:not(.day) img{filter:grayscale(1) sepia(1) saturate(6) hue-rotate(310deg) brightness(.82)}
+h1,h2,p{margin:0}
+h1,h2{font-size:1.23em}
+h1{white-space:nowrap;letter-spacing:-.04em}
+#version,.badge{font-size:.77em;letter-spacing:0}
+.badge{padding:.3em .6em;border:1px solid var(--act);border-radius:6px;color:var(--act);white-space:nowrap}
+button,a{color:inherit;background:var(--surface);border:1px solid var(--line);font:inherit;font-weight:650;white-space:nowrap;text-align:center;text-decoration:none;border-radius:9px;padding:.55em .85em;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.52;cursor:default}
+button.primary,a{background:var(--act);color:var(--ink);border-color:transparent}
+.panels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:.8em}
+section,footer,dialog{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:1em}
+.status,.controls,.boards{display:flex;flex-direction:column;justify-content:space-between;gap:.55em}
+.status span,.controls span,p,output{color:var(--muted)}
+.status span,.controls span,p{font-size:.91em}
+#phase,#timer{font-size:1.25em;color:var(--act)}
+#timer{white-space:nowrap}
+.meter{height:5px;width:100%;border-radius:6px;overflow:hidden;background:var(--surface)}
+#bar{background:var(--act);height:100%;width:0}
+.boards{padding:.5em .8em;background:var(--surface);border-radius:8px}
+#note{min-height:2.5em}
+#arm{flex:1}
+.pad{display:grid;grid-template-columns:1fr .85fr 1fr;grid-template-rows:repeat(3,1fr);gap:.32em;flex:1;touch-action:none}
+.pad button{font-size:1.16em;touch-action:none;-webkit-tap-highlight-color:transparent;padding:.3em}
+[data-dir="dec+"]{grid-column:2;grid-row:1}
+[data-dir="ra-"]{grid-column:1;grid-row:2}
+#center{grid-column:2;grid-row:2;align-self:center;text-align:center;font-size:1.8em}
+[data-dir="ra+"]{grid-column:3;grid-row:2}
+[data-dir="dec-"]{grid-column:2;grid-row:3}
+.pad button:enabled{border-color:var(--act);background:var(--active)}
+.pad button.down{background:var(--act);color:var(--ink)}
+#hint{text-align:center}
+footer{padding:.6em 1em;gap:1em}
+footer b{color:var(--act)}
+#stop{width:42%;flex:none;background:#ff514c;color:#250104;border:0;font-size:1.38em;min-height:2.6em;touch-action:none}
+.day #stop{background:#bd2424;color:white}
+[data-phase="fault"] .status{border:2px solid #f53e35}
+[data-phase="fault"] #note{color:var(--act);font-weight:bold}
+dialog{width:min(94vw,710px);max-height:96vh;overflow:auto;color:inherit}
+dialog[open]{display:grid;gap:.65em}
+dialog::backdrop{background:#000c}
+label{cursor:pointer;min-height:2em}
+input{height:1.32em;width:1.32em;flex:none;margin:0;accent-color:var(--act)}
+pre{padding:8px;background:var(--bg);max-height:50vh;overflow:auto;user-select:text}
+@media(max-height:420px),(max-width:740px){
+ main{width:98%;gap:5px;padding:4px 0}
+ header,.row,footer{gap:6px}
+ button,a{padding:5px 8px;border-radius:7px}
+ section,dialog,footer{padding:7px 10px;border-radius:10px}
+ .panels{gap:6px}
+ .status,.controls,.boards{gap:4px}
+ #verify[open]{gap:5px}
+ label{min-height:clamp(20px,8vh,34px)}
+ #phase,#timer{font-size:1.1em}
+ #stop{min-height:2.5em}
+}
+@media(max-width:560px){header{flex-wrap:wrap}.panels{grid-template-columns:1fr}.pad button{min-height:40px}}

@@ -52,6 +52,11 @@ test('Zero Check requires fresh confirmation for every pair of manual zeros',asy
   expect(log.appVersion).toBe(require('../package.json').version)
   expect(log.scenario).toBe('manual_zero_ack')
   expect(log.motion).toBe('UNKNOWN')
+  for(const id of ['ra','dec']){
+   expect(log.timing[id].manualZeroMs).toBeGreaterThanOrEqual(0)
+   expect(log.timing[id].versionMs).toBeGreaterThanOrEqual(0)
+   await expect(by(id).locator('small')).toContainText('零速')
+  }
   expect(log.trace).toHaveLength(12)
   expect(log.trace.filter(f=>f.direction==='tx').map(f=>f.hex)).toEqual(['3b032010fecf','3b032011fece','3b0420102400a8','3b0420112400a7'])
   await expect(by('share')).toHaveAttribute('href','/share')

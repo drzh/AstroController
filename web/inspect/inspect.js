@@ -2,6 +2,19 @@ import {screenOption} from '/screen.js'
 
 const $ = id => document.getElementById(id)
 const messages = {
+ pairScenario:['CG-5 抓包 · 位置对比','CG-5 captured positions'],capture:['抓包样例','Capture sample'],captured:['历史数据','Historical'],pairReady:['两次位置读取','Two position samples'],
+ compare:['位置对比','Compare'],viewPair:['查看对比','View changes'],again:['再次读取…','Read again…'],unknown:['运动状态未知','Motion unknown'],
+ reference:['已取得一次完整读数。请保持同一设备与热点，在 30 秒内手动确认下一次读取。','First reading ready. Stay on the same mount and hotspot and confirm another read within 30 seconds.'],
+ measure:['轴位置','Axis position'],from:['上次计数 · 十六进制','Earlier · hex'],to:['本次计数 · 十六进制','Later · hex'],
+ interval:['回复间隔','Reply interval'],counts:['计数变化','Count change'],delta:['角度变化','Angle change'],mean:['平均变化率','Mean change'],
+ compareNote:['按短弧计算，假定两次间隔内转动不足半圈。读数相同也不能证明已停转。','Assumes less than half a turn between replies. Equal readings cannot confirm a stop.'],
+ slow:['位置回复耗时至少 1 秒，平均变化率可能有偏差。','A position reply took at least 1 s. Timing may skew the mean rate.'],
+ example:['来自官方 App 的历史抓包。仅离线计算，不连接设备。','Recorded by the official app. Offline example only. No mount connection.'],
+ redactCapture:['仅含历史位置样例，不含当前设备数据或报文。','Historical example only. No current device readings or frames.'],
+ incomplete:['读数不完整，无法对比。','Incomplete readings. Cannot compare.'],
+ firmware_changed:['固件版本有变化，未对比。','Firmware changed. No comparison.'],
+ interval_invalid:['两次读取间隔无效或已达 30 秒。','Invalid interval or at least 30 seconds apart.'],
+ ambiguous:['两次读数相隔半圈，方向不确定。','Half a turn apart. Direction is ambiguous.'],
  trace:['记录本次查询报文','Include packets in log'],
  verifyTitle:['确认只读查询','Confirm read-only scan'],
  scopeHelp:['仅查询两轴版本和轴位置，完成后断开。不能控制或停止赤道仪。轴角度不能直接用作天球坐标。','Reads motor versions and axis positions once, then disconnects. Cannot move or stop the mount. Axis angles are not sky coordinates.'],
@@ -95,24 +108,67 @@ function displayAxis(id,data,expired){
  el.dataset.error=!!data?.error
  el.dataset.partial=!!data?.versionError
  el.querySelector('strong').textContent=!data || expired?'—':data.error?t(data.error):axisAngle(data.degrees)
- el.querySelector('small').textContent=data && !expired?data.elapsedMs.toFixed(2)+' ms':''
+ el.querySelector('small').textContent=data && !expired && !capture()?data.elapsedMs.toFixed(2)+' ms':''
  el.querySelector('.spec b').textContent=expired?'—':data?.version || (data?.versionError?t(data.versionError):'—')
+}
+function capture(){
+ return report?.source==='capture'
+}
+function ageSeconds(){
+ const times=report?[report.ra.sampledAt,report.dec.sampledAt].filter(Boolean):[]
+ return times.length?Math.max(0,Math.floor((Date.now()-Math.min(...times))/1000)):null
+}
+function canCompare(){
+ return report?.source==='skyportal' && ageSeconds()!==null && ageSeconds()<30 &&
+  [report.ra,report.dec].every(a=>a.position && a.version && !a.error && !a.versionError)
+}
+function signed(value,digits){
+ return (value>0?'+':'')+value.toFixed(digits)
+}
+function showChanges(){
+ const pair=report.comparison
+ put('compareSource',t(capture()?'capture':'live'))
+ $('changes').hidden=!pair
+ $('again').hidden=capture()
+ const slow=pair?.ra.slowReply || pair?.dec.slowReply
+ put('reference',capture()?t('example'):slow?t('slow'):pair?'':t('reference'))
+ if(pair){
+  const format={
+   fromCount:n=>n.toString(16).toUpperCase().padStart(6,'0'),
+   toCount:n=>n.toString(16).toUpperCase().padStart(6,'0'),
+   deltaCounts:n=>signed(n,0),intervalMs:n=>(n/1000).toFixed(3)+' s',
+   deltaArcsec:n=>signed(n,3)+'″',meanArcsecPerSec:n=>signed(n,3)+'″/s'
+  }
+  for(const row of $('changes').querySelectorAll('tr[data-field]')){
+   const field=row.dataset.field
+   for(const [i,axis] of ['ra','dec'].entries())row.cells[i+1].textContent=format[field](pair[axis][field])
+  }
+ }
+ $('comparison').showModal()
 }
 function render(){
  for(const id of ['device','manage','scenario','trace','theme','lang','scan'])$(id).disabled=!ready || busy
  const allowed=hardware && selected?.builtin && selected.model==='cg5' && selected.adapter==='skyportal'
  const live=report?.source==='skyportal' || (readingMount && (busy || !!scanIssue))
- if(scanIssue)put('notice',t(scanIssue))
+ if(scanIssue || report?.comparisonIssue)put('notice',t(scanIssue || report.comparisonIssue))
+ const cg5=selected?.model==='cg5'
+ $('pairScenario').disabled=$('pairScenario').hidden=!cg5
+ if(!cg5 && $('scenario').value==='position_pair')$('scenario').value=''
+ const comparable=capture() || canCompare()
+ $('compare').hidden=!comparable
+ $('compare').disabled=!ready || busy || !comparable
+ if(!comparable && $('comparison').open)$('comparison').close()
+ put('compare',t(report?.comparison?'viewPair':'compare'))
  $('connect').disabled=!ready || busy || !allowed
  $('retry').hidden=!startError
  $('connect').hidden=!!startError
  const scope=!ready ? startError || 'starting' : !hardware ? (key?'blocked':'desktop') : allowed?'available':'limited'
  put('scope',t(scope))
  put('warning',t(!ready || hardware?'warningLive':'warning'))
- put('source',t(live?'live':'results'))
+ put('source',t(capture()?'capture':live?'live':'results'))
  $('source').dataset.live=live
- put('transport',live?'SkyPortal':t('link'))
- put('redact',t(live?'redactLive':'redact'))
+ put('transport',capture()?'CG-5 · SkyPortal':live?'SkyPortal':t('link'))
+ put('redact',t(capture()?'redactCapture':live?'redactLive':'redact'))
  put('connect',t(busy && readingMount?'running':'connect'))
  $('clear').disabled=!ready || (!report && !busy && !scanIssue)
  $('report').disabled=!report
@@ -122,13 +178,12 @@ function render(){
   put('interface',combo(selected).interface)
   put('network',combo(selected).network.toUpperCase())
  }
- const times=report?[report.ra.sampledAt,report.dec.sampledAt].filter(Boolean):[]
- const age=times.length?Math.max(0,Math.floor((Date.now()-Math.min(...times))/1000)):0
+ const age=ageSeconds()
  const expired=age>=30
- put('age',!times.length?'':expired?t('expired'):age+t('age'))
+ put('age',capture()?t('captured'):age===null?'':expired?t('expired'):age+t('age'))
  const axes=report?[report.ra,report.dec]:[]
  const successes=axes.every(a=>!a.error && !a.versionError)?2:axes.some(a=>a.version || a.degrees!=null)?1:0
- put('link',t(busy?'running':scanIssue?'failed':!report?'idle':expired?'expired':['failed','partial','ok'][successes]))
+ put('link',t(capture()?'pairReady':busy?'running':scanIssue?'failed':!report?'idle':expired?'expired':['failed','partial','ok'][successes]))
  displayAxis('ra',report?.ra,expired)
  displayAxis('dec',report?.dec,expired)
 }
@@ -146,6 +201,7 @@ function reset(){
 async function scan(live){
  scanIssue=''
  readingMount=live
+ const comparePrevious=live && canCompare()
  const ticket=++epoch
  const scenario=live?'':$('scenario').value
  put('notice','')
@@ -153,7 +209,7 @@ async function scan(live){
  report=null
  render()
  try{
-  const data=await api(live?'connect':'sample',{confirm:live,model:selected.model,adapter:selected.adapter,scenario,generation,trace:$('trace').checked})
+  const data=await api(live?'connect':'sample',{...(comparePrevious?{comparePrevious:true}:{}),confirm:live,model:selected.model,adapter:selected.adapter,scenario,generation,trace:$('trace').checked})
   if(ticket!==epoch)return
   report=data.report
   generation=data.generation
@@ -161,7 +217,18 @@ async function scan(live){
   if(ticket!==epoch)return
   scanIssue=messages[err.message]?err.message:'error'
   try{const state=await api('status');if(ticket===epoch)generation=state.generation}catch{if(ticket===epoch)failSession('disconnected')}
- }finally{if(ticket===epoch){busy=false;render()}}
+ }finally{
+  if(ticket===epoch){
+   busy=false
+   render()
+   if(report?.comparison && !$('compare').disabled)showChanges()
+  }
+ }
+}
+$('compare').onclick=showChanges
+$('again').onclick=()=>{
+ $('comparison').close()
+ if(canCompare())$('connect').click()
 }
 $('scan').onclick=()=>scan(false)
 $('connect').onclick=()=>{

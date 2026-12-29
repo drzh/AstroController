@@ -27,6 +27,7 @@
   <option value="" data-t="normal"></option>
   <option value="dec_timeout" data-t="missing"></option>
   <option value="ra_invalid" data-t="corrupt"></option>
+  <option id="pairScenario" value="position_pair" data-t="pairScenario"></option>
  </select></label>
  <button class="primary" id="scan" disabled data-t="run"></button>
 </section>
@@ -38,7 +39,7 @@
   <article id="ra"><div class="bar"><b>RA</b><small></small></div><strong>—</strong><div class="spec"><span>MC</span><b>—</b></div></article>
   <article id="dec"><div class="bar"><b>DEC</b><small></small></div><strong>—</strong><div class="spec"><span>MC</span><b>—</b></div></article>
  </div>
- <div class="bar"><button id="clear" data-t="clear" disabled></button><button id="report" disabled data-t="report"></button></div>
+ <div class="bar"><button id="clear" data-t="clear" disabled></button><button id="compare" hidden disabled data-t="compare"></button><button id="report" disabled data-t="report"></button></div>
 </section>
 </div>
 <footer>
@@ -48,6 +49,23 @@
 </footer>
 <p id="notice" role="status"></p>
 </main>
+<dialog id="comparison" aria-labelledby="compareTitle">
+ <div class="bar"><h2 id="compareTitle" data-t="compare"></h2><b id="compareSource"></b><button data-close data-t="close" autofocus></button></div>
+ <p id="reference"></p>
+ <table id="changes">
+  <thead><tr><th scope="col" data-t="measure"></th><th scope="col">RA</th><th scope="col">DEC</th></tr></thead>
+  <tbody>
+   <tr data-field="fromCount"><th scope="row" data-t="from"></th><td></td><td></td></tr>
+   <tr data-field="toCount"><th scope="row" data-t="to"></th><td></td><td></td></tr>
+   <tr data-field="intervalMs"><th scope="row" data-t="interval"></th><td></td><td></td></tr>
+   <tr data-field="deltaCounts"><th scope="row" data-t="counts"></th><td></td><td></td></tr>
+   <tr data-field="deltaArcsec"><th scope="row" data-t="delta"></th><td></td><td></td></tr>
+   <tr data-field="meanArcsecPerSec"><th scope="row" data-t="mean"></th><td></td><td></td></tr>
+  </tbody>
+ </table>
+ <p id="compareNote" data-t="compareNote"></p>
+ <div class="bar"><b data-t="unknown"></b><button id="again" class="primary" data-t="again"></button></div>
+</dialog>
 <dialog id="verify" aria-labelledby="verifyTitle">
  <h2 id="verifyTitle" data-t="verifyTitle"></h2>
  <p>CG-5 · SkyPortal WiFi · TCP 1.2.3.4:2000</p>

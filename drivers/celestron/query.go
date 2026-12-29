@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time"
 
 	"astrocontroller/core/mount"
 	"astrocontroller/core/protocol"
@@ -34,7 +35,13 @@ func query(ctx context.Context, c net.Conn, axis, cmd byte, requireEcho bool, re
 	if err != nil {
 		return nil, err
 	}
-	return transport.ExchangeOnStream(ctx, c, raw, func(stream io.Reader) ([]byte, error) {
+	limit := time.Second
+	// The official CG-5 capture has seven position replies over 1 s,
+	// including a split reply completed 2.792 s after the request.
+	if requireEcho && cmd == protocol.Position {
+		limit = 3 * time.Second
+	}
+	return transport.ExchangeWithTimeout(ctx, c, raw, limit, func(stream io.Reader) ([]byte, error) {
 		if record != nil {
 			record("tx", raw)
 		}
@@ -94,7 +101,9 @@ func (r Reader) PositionDegrees(ctx context.Context, a mount.Axis) (float64, err
 	}
 	return Degrees(b), nil
 }
+func Count(b []byte) uint32 {
+	return uint32(b[0])<<16 | uint32(b[1])<<8 | uint32(b[2])
+}
 func Degrees(b []byte) float64 {
-	count := int(b[0])<<16 | int(b[1])<<8 | int(b[2])
-	return float64(count) * 360 / (1 << 24)
+	return float64(Count(b)) * 360 / (1 << 24)
 }

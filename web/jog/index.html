@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AstroController · Jog</title>
+<link rel="stylesheet" href="/jog.css">
+<link rel="stylesheet" href="/screen.css">
+<link rel="icon" href="/icon.svg">
+<script type="module" src="/jog.js"></script>
+</head>
+<body>
+<main>
+<header>
+ <img src="/icon.svg" alt=""><h1>AstroController <span id="version">v{{version}}</span></h1>
+ <b class="badge" data-i="real">实机 · 点动</b><span class="grow"></span>
+ <button id="keepScreenOn" aria-pressed="false" disabled><span class="full"></span><span class="short"></span></button>
+ <button id="theme" disabled></button><button id="lang" disabled>EN</button>
+</header>
+<div class="panels">
+ <section class="status">
+  <div class="row"><h2>CG-5</h2><span>SkyPortal · 1.2.3.4:2000</span></div>
+  <div class="row"><b id="phase" role="status"></b><b id="timer"></b></div>
+  <div class="meter"><div id="bar"></div></div>
+  <div class="boards">
+   <div class="row"><b>RA</b><output id="ra">—</output></div>
+   <div class="row"><b>DEC</b><output id="dec">—</output></div>
+  </div>
+  <p id="note"></p>
+  <div class="row"><button id="report" disabled data-i="report"></button><button class="primary" id="arm" disabled data-i="arm"></button></div>
+ </section>
+ <section class="controls">
+  <div class="row"><b data-i="rate"></b><span data-i="limit"></span></div>
+  <div class="pad">
+   <button disabled data-dir="dec+" aria-label="DEC +">▲ DEC+</button>
+   <button disabled data-dir="ra-" aria-label="RA −">◀ RA−</button>
+   <span id="center">✛</span>
+   <button disabled data-dir="ra+" aria-label="RA +">RA+ ▶</button>
+   <button disabled data-dir="dec-" aria-label="DEC −">▼ DEC−</button>
+  </div>
+  <p id="hint" data-i="hint"></p>
+ </section>
+</div>
+<footer>
+ <div><b data-i="unknown"></b><p data-i="warning"></p></div>
+ <button id="stop" data-i="stop">停止点动 · B</button>
+</footer>
+</main>
+<dialog id="verify" aria-labelledby="title">
+ <h2 id="title" data-i="review"></h2>
+ <p data-i="sequence"></p>
+ <label><input type="checkbox" id="clear"><span data-i="clear"></span></label>
+ <label><input type="checkbox" id="power"><span data-i="power"></span></label>
+ <label><input type="checkbox" id="exclusive"><span data-i="exclusive"></span></label>
+ <label><input type="checkbox" id="stationary"><span data-i="stationary"></span></label>
+ <label><input type="checkbox" id="acceptMotion"><span data-i="acceptMotion"></span></label>
+ <div class="row"><button id="cancel" autofocus data-i="cancel"></button><button class="primary" id="confirm" disabled data-i="confirm"></button></div>
+</dialog>
+<dialog id="details">
+ <div class="row"><h2 data-i="report"></h2><button id="close" data-i="close"></button></div>
+ <pre id="log"></pre><a href="/share" id="share" data-i="share"></a>
+</dialog>
+</body></html>

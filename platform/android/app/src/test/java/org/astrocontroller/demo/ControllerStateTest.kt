@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ControllerStateTest {
+    @Test fun nativeJogInterruption() {
+        val left = 64 or (1 shl 14)
+        assertFalse(interruptJog(64, left))
+        assertFalse(interruptJog(left, left))
+        assertTrue(interruptJog(left, 64))
+        assertTrue(interruptJog(left, 1 shl 14))
+        assertTrue(interruptJog(left, left or (1 shl 15)))
+        assertTrue(interruptJog(0, 2))
+    }
+
     @Test fun keyEdgesAndReset() {
         val pad = ControllerState()
         val codes = listOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X,

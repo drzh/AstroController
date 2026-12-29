@@ -59,3 +59,9 @@ internal class ControllerState {
     // Only generated numbers cross into the trusted local page.
     fun snapshot(now: Long) = "window.astroInput?.($buttons,[${axes.joinToString(",")}],$now)"
 }
+
+// Revoke via Go directly, independently of WebView event delivery.
+internal fun interruptJog(previous: Int, current: Int): Boolean {
+    val held = previous and 64 != 0 && previous and 0xf000 != 0
+    return current and 2 != 0 || (held && current != previous)
+}

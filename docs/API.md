@@ -61,12 +61,12 @@ POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationP
 
 ## v0.6 Inspect 专用接口
 
-启动参数为 `--real`，Android 使用 Inspect 独立安装包。共用会话握手及来源检查，握手后 WebSocket 只用于维护会话，收到应用消息统一返回 read_only。桌面版只运行回环样例，Android Inspect 另有固定目标的手动只读查询。以下路径相对 /api/v1。
+启动参数为 `--real`，Android 使用 Inspect 独立安装包。共用会话握手及来源检查，握手后 WebSocket 只用于维护会话，收到应用消息统一返回 read_only。桌面版只运行回环或历史样例，Android Inspect 另有固定目标的手动只读查询。以下路径相对 /api/v1。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | capabilities | readOnly 为 true，motion 为 false。hardware 只在注入固定连接能力的 Android Inspect 为 true，表示支持手动查询。桌面返回 BLOCKED_ON_HARDWARE。 |
-| GET | status | connection 固定 DISCONNECTED，motion 固定 UNKNOWN。generation、busy、report 描述本次会话的查询。source 根据报告为 loopback、skyportal，无报告时为 offline。 |
+| GET | status | connection 固定 DISCONNECTED，motion 固定 UNKNOWN。generation、busy、report 描述本次会话的查询。source 根据报告为 loopback、capture 或 skyportal，无报告时为 offline。 |
 | GET / POST | config | 获取独立档案及偏好。POST 仅更新 language、theme。 |
 | POST | device / forget | 保存或删除设备档案。字段为 name、model、adapter、ip、port。名称、型号和适配器共同标识实例。IP 可留空，端口范围 1–65535。 |
 | POST | sample | 发送下方 JSON 运行本机样例。不接受 IP、端口、原始报文或运动参数。 |
@@ -77,7 +77,7 @@ POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationP
 {"generation":1,"model":"cg5","adapter":"skyportal","scenario":"","trace":false}
 ```
 
-对于 sample，另一个有效组合为 heq5 和 synscan。scenario 可为空、dec_timeout、ra_invalid。generation 取最新状态中的值，重复或过期请求返回 409 stale。每轴顺序查询版本与位置，共用 600 ms 超时。report 包含轴的 version、degrees、elapsedMs、sampledAt（Unix 毫秒）和可选 error。缺失的数值不表示零。界面 30 秒后隐藏旧读数，历史日志保留原时间。trace 为 true 时附加最多 48 条本次离线收发记录，每条最多 64 字节。报告不包含实例名称、网络地址或令牌。
+对于 sample，另一个有效组合为 heq5 和 synscan。回环 scenario 可为空、dec_timeout、ra_invalid。generation 取最新状态中的值，重复或过期请求返回 409 stale。每轴顺序查询版本与位置，共用 600 ms 超时。report 包含轴的 version、degrees、elapsedMs、sampledAt（Unix 毫秒）和可选 error。缺失的数值不表示零。界面 30 秒后隐藏旧读数，历史日志保留原时间。trace 为 true 时附加最多 48 条本次离线收发记录，每条最多 64 字节。报告不包含实例名称、网络地址或令牌。
 
 ### Android Inspect 单次读取
 
@@ -106,3 +106,20 @@ POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationP
 每轮四项现场确认分别对应 `safeSetup`、`powerReady`、`exclusive` 和 `confirmZeroOnly`。均须为 true。点击发送时附带当前 `generation`、`sentAt`（Unix 毫秒，不得超前或早于当前时间 5 秒以上）和可选 `trace`。不能传入设备、速率、地址或命令。并发或代次过期返回 409 stale。进入检查即消耗本轮代次。确认无效返回 403 consent_required，Wi-Fi 筛选失败返回 409 wifi_required。其他连接错误返回 502 incomplete。失败不会自动重试。
 
 连接建立后的逐步结果使用 `report.scenario=manual_zero_ack`、`source=skyportal`、`appVersion`、`at`、`motion=UNKNOWN` 和可选 `trace`。`ra` 和 `dec` 分别含可选固件版本、布尔 `ack` 及 `status`。`skipped` 表示未发手动零速，`version_failed` 表示版本读取失败，`mismatch` 表示版本不符，`unconfirmed` 表示未能确认回执，`ack` 表示收到指定回复。HTTP 200 也可能只有部分结果。见[允许的序列](PROTOCOL.md#双轴手动零速回执证据)。断开使本轮失效，丢弃迟到结果。
+
+## v0.6.3 位置对比与请求耗时
+
+- Inspect 的 POST connect 允许可选 `comparePrevious=true`，仍须逐轮确认。只与当前会话的上一份实机报告比较。不能提交参考值、时间或命令。读取前使原代次失效，清除或中断不会保留对比链。两轮必须都是完整的 CG-5 + SkyPortal `read_once`，两轮中同一轴的固件须相同，位置回复间隔须大于 0 且小于 30 秒。对比不会额外触发读取。
+- 实机报告新增 `appVersion`、`motion=UNKNOWN`。成功读取位置的轴包含 `position.count`、`position.receivedAt`（Unix 毫秒）和 `position.elapsedMs`（位置查询耗时）。原 `sampledAt` 仍用于界面过期，RA 可能先收到版本回复。
+- 结果的 `comparison.ra` 和 `comparison.dec` 各含 `fromCount`、`toCount`、`deltaCounts`、`intervalMs`、`deltaArcsec` 和 `meanArcsecPerSec`。实机另含 `fromAt`、`toAt`。间隔用单调时钟计算。任一位置回复耗时达到 1 秒时该轴附 `slowReply=true`。如果有轴无法比较，整组不返回，`comparisonIssue` 为 `incomplete`、`firmware_changed`、`interval_invalid` 或 `ambiguous`。保留当前成功读数。
+- POST sample 的 `scenario=position_pair` 限 cg5 和 skyportal。`source=capture`，使用[历史计数](PROTOCOL.md#v063-位置对比与断线记录)计算，`ra.degrees` 与 `dec.degrees` 取第二次位置。无固件或本次采样，`sampledAt`、`elapsedMs` 均为 0。不生成本次报文，不接受 `comparePrevious=true`。
+- Zero Check 报告新增 `timing.ra` 和 `timing.dec`。`versionMs`、`manualZeroMs` 表示已尝试的请求从开始到验证结束或失败的耗时，单位毫秒。未尝试时省略。`error` 可为 `timeout`、`connection_lost`、`invalid_reply`、`cancelled`。这些时间无需记录原始报文，不能作为机械响应时间。
+
+## v0.6.4 Android Jog
+
+仅独立 Jog 安装包提供。入口与配置独立，沿用本机 Host、Origin、启动密钥和会话校验。认证后的 REST 除 config 和 screen 外全部拒绝，不提供 HTTP 运动、原始帧或端点选择接口。单一认证 WebSocket 用于本轮输入和状态，断开后结束该服务实例的点动能力。
+
+- 服务端通知含 `appVersion` 与 `jog`。`jog.phase` 为 locked、checking、ready、starting、held、stopping、done 或 fault。`motion` 记录机械状态，始终是 UNKNOWN。`versions`、`preflight` 依次为 RA、DEC。`remainingMs` 为准备时间或本次按住剩余上限。`generation` 随预检、就绪、撤销及结束更新。
+- 操作来自本地界面。`arm` 需要全部五项现场确认。无方向预选。`start` 只在准备期接受 ra+、ra-、dec+、dec- 之一。`hold` 只能续期同一方向。启动和续期须使用当前代次、递增序号和 250 ms 内的时间戳。500 ms 输入租约不延长 2 秒连续上限。`release` 与 `stop` 不受普通请求新鲜度限制，不能启动运动。拒绝未知字段。Android 生命周期、设备中断、B 键及组合键释放还可以直接通知 Go。
+- 只有 Go 安全控制器可以进入点动流程。WebSocket 中断或输入失效后，已启动的驱动仍独立尝试活动轴及另一轴的手动零速，不重连。预检中断时关闭连接。所有设备通信均在状态锁外进行。详细顺序见[点动协议](PROTOCOL.md#v064-单轴点动)。
+- 用户导出 `scenario=jog_once` 的本轮快照，含固定 `rate=1`、应用版本、请求方向、状态和 `result`。`attempted` 表示尝试发出非零请求，`startAck`、`raZeroAck`、`decZeroAck` 是独立回复是否通过校验。`startAt`、`zeroAt`、`endAt` 为本机发送流程开始、开始请求零速和驱动处理结束的 Unix 毫秒时间。未执行的步骤可无时间戳。日志不含地址、令牌或原始报文。上述时间无法测出机械运动时长。

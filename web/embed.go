@@ -13,6 +13,9 @@ var Files embed.FS
 //go:embed inspect
 var Inspect embed.FS
 
+//go:embed jog
+var Jog embed.FS
+
 //go:embed stopcheck
 var StopCheck embed.FS
 

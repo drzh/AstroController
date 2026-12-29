@@ -76,6 +76,7 @@ func (f deviceFile) valid() bool {
 // Inspect has no controller or motor. Only the Android Inspect host supplies
 // a fixed SkyPortal connector. Profile addresses never enter the connector.
 type inspection struct {
+	jog      *safety.Supervisor
 	check    safety.ZeroCheck
 	open     transport.Open
 	scanning bool
@@ -93,14 +94,18 @@ type inspectionClient struct {
 }
 
 type scanReport struct {
-	Trace    drivers.Trace      `json:"trace,omitempty"`
-	Model    string             `json:"model"`
-	Adapter  string             `json:"adapter"`
-	Driver   string             `json:"driver"`
-	Source   string             `json:"source"`
-	Scenario string             `json:"scenario"`
-	RA       drivers.AxisResult `json:"ra"`
-	DEC      drivers.AxisResult `json:"dec"`
+	AppVersion      string              `json:"appVersion,omitempty"`
+	Motion          string              `json:"motion,omitempty"`
+	Comparison      *positionComparison `json:"comparison,omitempty"`
+	ComparisonIssue string              `json:"comparisonIssue,omitempty"`
+	Trace           drivers.Trace       `json:"trace,omitempty"`
+	Model           string              `json:"model"`
+	Adapter         string              `json:"adapter"`
+	Driver          string              `json:"driver"`
+	Source          string              `json:"source"`
+	Scenario        string              `json:"scenario"`
+	RA              drivers.AxisResult  `json:"ra"`
+	DEC             drivers.AxisResult  `json:"dec"`
 }
 
 func NewReadOnly(port, path string) (*Server, error) {
@@ -166,8 +171,17 @@ func (x *inspection) status(c *inspectionClient) map[string]any {
 }
 func (x *inspection) socket(ctx context.Context, ws *websocket.Conn, id string) {
 	x.mu.Lock()
+	if x.jog != nil && len(x.clients) > 0 {
+		x.mu.Unlock()
+		return
+	}
 	c := &inspectionClient{Generation: 1}
 	x.clients[id] = c
+	if x.jog != nil {
+		x.mu.Unlock()
+		x.jogSocket(ctx, ws)
+		return
+	}
 	initial := x.status(c)
 	x.mu.Unlock()
 	if wsjson.Write(ctx, ws, map[string]any{"state": initial}) != nil {
@@ -191,6 +205,10 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 	c := x.clients[id]
 	if c == nil {
 		fail(w, 401, "unauthorized")
+		return
+	}
+	if x.jog != nil && path != "config" {
+		fail(w, 403, "jog_socket_only")
 		return
 	}
 	if r.Method == "GET" {
@@ -286,6 +304,7 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 			return
 		}
 		var in struct {
+			ComparePrevious          bool
 			Confirm                  bool
 			Model, Adapter, Scenario string
 			Trace                    bool
@@ -300,13 +319,19 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 			fail(w, 400, "invalid_device")
 			return
 		}
-		if in.Confirm != live || live && (combo.Model != "cg5" || combo.Adapter != "skyportal" || in.Scenario != "") {
+		if in.Confirm != live || in.ComparePrevious && !live || live && (combo.Model != "cg5" || combo.Adapter != "skyportal" || in.Scenario != "") {
 			fail(w, 403, "read_only")
 			return
 		}
 		if c.Busy || c.Generation != in.Generation || (live && x.scanning) {
 			fail(w, 409, "stale")
 			return
+		}
+		// The client can request comparison only with its own preceding
+		// report. Neither reference counts nor timestamps come from the UI.
+		var previous *scanReport
+		if in.ComparePrevious {
+			previous = c.Report
 		}
 		c.clear()
 		gen := c.Generation
@@ -346,6 +371,9 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 			}
 			return
 		}
+		if in.ComparePrevious {
+			report.compare(previous)
+		}
 		c.Report = report
 		reply(w, 200, x.status(c))
 	default:
@@ -360,7 +388,7 @@ func readSkyPortal(ctx context.Context, combo drivers.Combination, open transpor
 	if err != nil {
 		return nil, err
 	}
-	out := &scanReport{Model: combo.Model, Adapter: combo.Adapter, Driver: combo.Driver, Source: "skyportal", Scenario: "read_once"}
+	out := &scanReport{AppVersion: Version, Motion: "UNKNOWN", Model: combo.Model, Adapter: combo.Adapter, Driver: combo.Driver, Source: "skyportal", Scenario: "read_once"}
 	var trace *drivers.Trace
 	if detailed {
 		trace = &out.Trace
@@ -370,6 +398,9 @@ func readSkyPortal(ctx context.Context, combo drivers.Combination, open transpor
 }
 
 func sample(ctx context.Context, combo drivers.Combination, scenario string, detailed bool) (*scanReport, error) {
+	if scenario == "position_pair" && combo.Model == "cg5" && combo.Adapter == "skyportal" {
+		return captureSample(combo)
+	}
 	var trace *drivers.Trace
 	if detailed {
 		trace = new(drivers.Trace)

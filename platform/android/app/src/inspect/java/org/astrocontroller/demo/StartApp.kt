@@ -34,6 +34,7 @@ fun startApp(context: Context, display: Display): String {
     }
     val dir = context.filesDir.absolutePath
     return when (BuildConfig.BUILD_TYPE) {
+        "jog" -> Bridge.startJog(dir, wifi, display)
         "inspect" -> Bridge.startInspect(dir, wifi, display)
         "stopcheck" -> Bridge.startZeroCheck(dir, wifi, display)
         else -> error("Invalid build")

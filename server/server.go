@@ -17,7 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-const Version = "0.6.2"
+const Version = "0.6.4"
 
 type Server struct {
 	sup        *safety.Supervisor
@@ -348,6 +348,9 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
 
 // Shutdown invalidates active and pending sessions before the WebView is destroyed.
 func (s *Server) Shutdown() {
+	if s.inspect != nil && s.inspect.jog != nil {
+		s.inspect.jog.CloseJog()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true

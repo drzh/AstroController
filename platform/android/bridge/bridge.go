@@ -47,6 +47,8 @@ func start(dir, mode string, open transport.Open, display Display) (string, erro
 	var app *server.Server
 	var sup *safety.Supervisor
 	switch mode {
+	case "jog":
+		app, err = server.NewJog(port, filepath.Join(dir, "jog", "preferences.json"), open)
 	case "stopcheck":
 		app, err = server.NewZeroCheck(port, filepath.Join(dir, "stopcheck", "preferences.json"), open)
 	case "inspect":
@@ -109,4 +111,13 @@ func Stop() {
 	current.cancel()
 	current.srv.Close()
 	current = nil
+}
+
+// InterruptJog lets Android revoke a hold even if WebView is suspended.
+func InterruptJog() {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	if current != nil {
+		current.app.InterruptJog()
+	}
 }

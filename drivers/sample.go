@@ -47,13 +47,23 @@ func Failure(err error) string {
 	return "invalid_reply"
 }
 
+// A position receipt is distinct from the first valid result on an axis,
+// which may be a firmware reply. Retain monotonic time only in memory.
+type PositionReceipt struct {
+	ElapsedMS  float64   `json:"elapsedMs"`
+	Count      uint32    `json:"count"`
+	ReceivedAt int64     `json:"receivedAt"`
+	Received   time.Time `json:"-"`
+}
+
 type AxisResult struct {
-	VersionError string   `json:"versionError,omitempty"`
-	Version      string   `json:"version,omitempty"`
-	Degrees      *float64 `json:"degrees,omitempty"`
-	Error        string   `json:"error,omitempty"`
-	ElapsedMS    float64  `json:"elapsedMs"`
-	SampledAt    int64    `json:"sampledAt"`
+	Position     *PositionReceipt `json:"position,omitempty"`
+	VersionError string           `json:"versionError,omitempty"`
+	Version      string           `json:"version,omitempty"`
+	Degrees      *float64         `json:"degrees,omitempty"`
+	Error        string           `json:"error,omitempty"`
+	ElapsedMS    float64          `json:"elapsedMs"`
+	SampledAt    int64            `json:"sampledAt"`
 }
 
 func ReadAxis(ctx context.Context, reader mount.Reader, axis mount.Axis) AxisResult {

@@ -1,10 +1,28 @@
-# Android 技术验证 · v0.6.2
+# Android 技术验证 · v0.6.4
 
-Demo、Inspect 和 Zero Check 可以并存。Demo 仅模拟。Inspect 支持 CG-5 手动只读查询。仅 Zero Check 提供经单独授权的固定手动零速回执测试。三者均无实机急停能力。
+四款应用可以并存。只有 Jog 能请求真实的非零手动运动。Demo 仅模拟，Inspect 只读，Zero Check 只发手动零速。所有入口均无法保证急停或取消实际跟踪。
+
+## 安装 Jog
+
+```bash
+adb install -r dist/AstroController-jog-debug.apk
+adb shell am start -n org.astrocontroller.demo.jog/org.astrocontroller.demo.MainActivity
+```
+
+也可将 APK 拷贝到 Retroid 单独安装。v0.6.3 现场测试已结束，无需补测才能打开 Jog。仅限已核实的这套 CG-5、原有转接器和 SkyPortal。开发机从未向设备发送运动请求。以下界面图均由模拟连接生成。
+
+1. 先在无网络时打开 [Jog](jog-locked.png)，核对 v0.6.4、实机标记、未解锁和禁用的方向键。进入[现场确认](jog-confirm.png)后点取消，不会发包。
+2. 仅在已卸下镜筒和配重、两轴与线缆空间足够、能随时物理断电、确认静止且未跟踪的条件下进行现场点动。自行核对 `Celestron-57`，退出包括官方 App 在内的其他客户端。任何条件不确定就取消。不要在运动中主动断网或退出程序测试保护。
+3. 点击“准备点动”，逐项确认。程序绑定到指定 Wi-Fi，依次核实 MC 5.07 和两轴零速回执。出现[等待按住方向](jog-ready.png)后 15 秒内可操作一次。未按方向不会自动点动。预检不通过或超时后，须重新确认。
+4. 保持其他按键松开，短暂按住一个屏幕方向，或先按住 L2 后按十字键。左、右请求 RA−、RA+，上、下请求 DEC+、DEC−。每轮只允许一个方向。按下时先核实所选轴版本，若在此期间松开，则不发送运动请求。无法看到动作时切勿据此加速、延长操作或反复发送。
+5. 松开任一使能键或屏幕箭头，请求停止。B 键和“停止点动”均无需按住 L2。**无线链路和本机程序不能保证停转。运动异常、松键后仍移动或状态不确定时立即物理断电。** 不等待日志或软件提示。网络中断时，发出的零速可能无法到达。该操作不关闭跟踪。
+6. 确认安全后，记录所按方向、实际运动方向、松开后的实际情况和“本轮日志”。`result.attempted` 表示已开始发送流程，`startAck` 表示匹配的启动回执，`raZeroAck` 和 `decZeroAck` 分别记录两轴手动零速回执。核对现场观察，不能只靠日志判断停转。[故障锁定](jog-fault.png)时不要重复操作。暂停会结束会话并清空日志，重新打开不会恢复运动。
+
+风险、证据与尚未验证的行为见[安全限制](SAFETY.md#v064-现场点动)和[协议记录](PROTOCOL.md#v064-单轴点动)。
 
 ## 核对屏幕常亮
 
-不接入赤道仪也可以测试。在顶栏开启“屏幕常亮”，等待超过系统自动熄屏时间，前台屏幕应继续点亮。切到主屏幕后应按系统设置熄屏。再次打开应用应保留开关状态，不恢复设备连接或上次测试。关闭开关，验证前台恢复系统熄屏策略。三个包分别保存此偏好，首次安装和旧版升级均默认关闭。
+不接入赤道仪也可以测试。在顶栏开启“屏幕常亮”，等待超过系统自动熄屏时间，前台屏幕应继续点亮。切到主屏幕后应按系统设置熄屏。再次打开应用应保留开关状态，不恢复设备连接或上次测试。关闭开关，验证前台恢复系统熄屏策略。四个包分别保存此偏好，首次安装和旧版升级均默认关闭。
 
 Android 使用前台 WebView 的 [keepScreenOn](https://developer.android.com/develop/background-work/background-tasks/awake/screen-on)，暂停时主动释放，不申请 WAKE_LOCK 权限。桌面端使用浏览器的 [Screen Wake Lock API](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API)，不支持时禁用开关。系统拒绝或中断时会有提示。
 
@@ -18,10 +36,10 @@ adb shell am start -n org.astrocontroller.demo.stopcheck/org.astrocontroller.dem
 ```
 
 1. 只使用已核实的这套 CG-5、转接器和 SkyPortal。请再次确认镜筒与配重都已卸下，两轴无碰撞和缠线风险。**设备应静止、跟踪关闭，现场人员能立即物理断电。** 不能确认时不要测试。退出其他控制软件，确认连接 `Celestron-57`。网络与版本检查无法验证设备身份。
-2. 选择 AstroController Zero Check，核对左上角 v0.6.2 和 [ZERO CHECK 标志](zero-ready.png)。打开“记录本轮报文”，点“准备测试”。可先点取消，确认没有发出请求。再次打开后，四项应全部未勾选。
+2. 选择 AstroController Zero Check，核对左上角 v0.6.4 和 [ZERO CHECK 标志](zero-ready.png)。打开“记录本轮报文”，点“准备测试”。可先点取消，确认没有发出请求。再次打开后，四项应全部未勾选。
 3. 每一项均满足时，在[现场确认窗口](zero-confirm.png)重新逐项勾选，点一次“确认发送一次”。先读两轴 MC 版本，均为 5.07 才向 RA 发手动零速，获得有效回执后才向 DEC 发一次。只发送[规定的帧](PROTOCOL.md#双轴手动零速回执证据)。出现异常运动立即物理断电，不等待软件结果。
 4. 记录两轴的版本和回执。“回执未确认”表示无法确定结果。“未发送零速”表示该轴没有进入零速写入步骤。本轮失败即结束，不补发。即便显示[已收到两轴回执的模拟示例](zero-replies.png)中的结果，运动也始终为未知。**不能据此启动运动，也不能用本测试停止跟踪。**
-5. 离开前点“诊断日志 → 分享日志”保存 JSON。检查 `appVersion`、`scenario=manual_zero_ack`、`motion=UNKNOWN` 和两轴 `ack`、`status`。开启帧记录且成功时共 4 组 tx、echo、rx。打开分享面板可能暂停应用，返回后旧结果会清空。不要为获取遗漏的日志自动重复发送。
+5. 离开前点“诊断日志 → 分享日志”保存 JSON。检查 `appVersion`、`scenario=manual_zero_ack`、`motion=UNKNOWN` 和两轴 `ack`、`status`。`timing` 单独显示各轴版本和手动零速的请求耗时。已有 v0.6.2 成功日志，无需为查看耗时再次发送。开启帧记录且成功时共 4 组 tx、echo、rx。打开分享面板可能暂停应用，返回后旧结果会清空。不要为获取遗漏的日志自动重复发送。
 
 ## 安装 Inspect
 
@@ -30,11 +48,18 @@ adb install -r dist/AstroController-inspect-debug.apk
 adb shell am start -n org.astrocontroller.demo.inspect/org.astrocontroller.demo.MainActivity
 ```
 
-- 安装后选择 AstroController Inspect。左上角应显示 AstroController v0.6.2。用内置 CG-5 档案检查“实机 · 只读”和“仅限 CG-5”提示。参见[启动界面示例](inspect-ready.png)。保持 Wi-Fi 断开即可运行离线测试。
+- 安装后选择 AstroController Inspect。左上角应显示 AstroController v0.6.4。用内置 CG-5 档案检查“实机 · 只读”和“仅限 CG-5”提示。参见[启动界面示例](inspect-ready.png)。保持 Wi-Fi 断开即可运行离线测试。
 - 若所有操作均不可用，检查底部提示。“本机会话创建失败”或“本机通信连接失败”指向应用内的本地服务。“无法加载设备设置”或“设备列表加载失败”发生在读取配置或生成下拉列表时。点击“重试启动”仅重建本机会话，绝不会重发上次实机查询。若仍失败，记录左上角版本号与底部提示。
 - v0.6.0 在缺少 `Element.replaceChildren` 的浏览器环境中会卡在设备列表初始化，界面保留“实机连接未开放”的初始提示。v0.6.1 使用下拉框原生选项接口，启动中和失败时分别给出明确提示。
 - 分别选择 CG-5、HEQ5，运行正常和两个故障样例。保存自定义设备名称、IP 与端口，切到后台再返回，档案应存在，测试结果应清空。确认实体 A、B、L2 和方向键均不能发出运动指令。
 - 勾选报文记录，测试后进入诊断日志。点击“分享日志”应出现系统选择器，取消即可。请勿向他人分享敏感数据。打开系统选择器可能使应用暂停并清除当次结果。
+
+## v0.6.3 位置对比
+
+1. **先离线试用。** 无需连接热点。在 Inspect 选内置 CG-5，将离线场景切到“CG-5 抓包 · 位置对比”，点“运行离线测试”。[表格](inspect-pair.png)顶部须显示“抓包样例”。应见 RA 变化 +997，DEC 变化 0。关掉窗口，点“查看对比”可再次查看。该样例不会连接设备。
+2. **实机可选复验。** 只在原有只读授权范围内使用同一台静止且跟踪关闭的 CG-5，确认同一热点和已退出其他客户端。按下方步骤读取一次，确认 RA、DEC 的版本和位置齐全。约 5–10 秒后，点“位置对比 → 再次读取…”，重新核实并确认一次。也可在确认页点取消，取消不应发包。不要为测试启动运动。
+3. 两次读数在 30 秒内完成时应出现[实机界面模拟图](inspect-delta.png)所示的对比表。两轴的间隔可能不同。数值仅表示两个位置回复之间的净差。若出现慢回复提示，变化率可能受到通信延迟影响。相同计数也不能证明机械停转。
+4. 关闭对比表，从“诊断日志 → 分享日志”保存第二次报告。检查 `source=skyportal`、`scenario=read_once`、`comparison` 和 `motion=UNKNOWN`。若启用报文，每轮仍只有原先的四条只读查询。日志中只保留本轮的报文。切换档案、清除、切到后台或等待过期后，应重新建立基准。记录现场观察时请将其与报文结论分开。
 
 ## Retroid Pocket 3 首次实机只读验证
 
@@ -83,11 +108,11 @@ adb shell am start -n org.astrocontroller.demo/.MainActivity
 
 ## 实现
 
-Kotlin Activity 在 onResume 按构建类型调用 Bridge.startDemo、Bridge.startInspect 或 Bridge.startZeroCheck。Inspect 和 Zero Check 不注册手柄控制通道，仅允许用户主动点击本地分享链接时将当前日志交给系统分享面板。进程内服务仅监听 127.0.0.1 的动态端口。每次启动使用新的随机密钥，URL 片段进入页面后即清除，创建接口会话时通过请求头提供密钥。WebView 仅加载该本地来源，阻止导航并关闭文件和内容访问，不注册 JavaScript 接口。网络安全配置只为 127.0.0.1 开放明文 HTTP。三个 APK 均使用 INTERNET 权限。Inspect 和 Zero Check 额外申请 ACCESS_NETWORK_STATE，按 Wi-Fi、非 VPN、直连 IPv4 地址和默认网关筛选唯一网络。Kotlin 用 Network.bindSocket 将 Go 的未连接 TCP 套接字绑定到该网络。匹配或绑定失败即退出，不尝试默认路由。偏好文件位于应用私有目录。
+Kotlin Activity 在 onResume 按构建类型调用 Bridge.startDemo、Bridge.startInspect、Bridge.startZeroCheck 或 Bridge.startJog。Inspect 和 Zero Check 不注册手柄控制通道，仅允许用户主动点击本地分享链接时将当前日志交给系统分享面板。进程内服务仅监听 127.0.0.1 的动态端口。每次启动使用新的随机密钥，URL 片段进入页面后即清除，创建接口会话时通过请求头提供密钥。WebView 仅加载该本地来源，阻止导航并关闭文件和内容访问，不注册 JavaScript 接口。网络安全配置只为 127.0.0.1 开放明文 HTTP。四个 APK 均使用 INTERNET 权限。Inspect、Zero Check 和 Jog 额外申请 ACCESS_NETWORK_STATE，按 Wi-Fi、非 VPN、直连 IPv4 地址和默认网关筛选唯一网络。Kotlin 用 Network.bindSocket 将 Go 的未连接 TCP 套接字绑定到该网络。匹配或绑定失败即退出，不尝试默认路由。偏好文件位于应用私有目录。
 
-Demo 的 Activity 通过 dispatchKeyEvent 和 dispatchGenericMotionEvent 接收按键、HAT、摇杆和模拟扳机。合并按键与轴的重复方向，按住时每 90 ms 发送一次数值快照。WebView 只使用原生手柄通道，桌面保留 Gamepad API。Android 设备共用一份逻辑手柄配置，建议一次只操作一套手柄。快照超过 300 ms 或活动期间 350 ms 没有更新时撤销输入，需回中后再按。按键取消、拔出与焦点丢失均清空状态。
+Demo 与 Jog 的 Activity 通过 dispatchKeyEvent 和 dispatchGenericMotionEvent 接收按键、HAT、摇杆和模拟扳机。合并按键与轴的重复方向，按住时每 90 ms 发送一次数值快照。WebView 只使用原生手柄通道，桌面保留 Gamepad API。Demo 的 Android 设备共用一份逻辑手柄配置。Jog 只使用固定 L2、十字键及 B 键，不载入 Demo 映射。请仅使用一套手柄。快照超过 300 ms 或活动期间 350 ms 没有更新时撤销输入，需回中后再按。按键取消、拔出与焦点丢失均清空状态。
 
-onPause 调用 Bridge.stop，先撤销 Go 会话并取消控制，再关闭服务和 WebView。恢复时创建新模拟器，轴位归零，Demo 恢复语言、主题、映射、手动移动偏好及校准量。Inspect 只恢复界面偏好和档案。Zero Check 只恢复界面偏好。暂停时释放屏幕常亮，没有后台运行或自动恢复运动。
+onPause 调用 Bridge.stop，先撤销 Go 会话并取消控制，再关闭服务和 WebView。恢复时创建新模拟器，轴位归零，Demo 恢复语言、主题、映射、手动移动偏好及校准量。Inspect 只恢复界面偏好和档案。Zero Check 和 Jog 只恢复界面偏好。Jog 暂停时通过 Go 结束当前点动，不依赖 WebView 发出松键。暂停时释放屏幕常亮，没有后台运行或自动恢复运动。
 
 ## 构建
 
@@ -98,7 +123,7 @@ sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "plat
 make build-android
 ```
 
-使用 Gradle wrapper 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.21，Go Mobile 版本锁定在 go.mod。脚本生成 dist/astrocontroller.aar、dist/astrocontroller-sources.jar 和三款调试 APK，并分别调用 apksigner verify。Windows 对应命令为 `.\scripts\build.ps1 build-android`。签名为本地自动生成的调试密钥，不提供发行签名或生产包。更新安装需同一签名。不要提交密钥、SDK 或缓存。
+使用 Gradle wrapper 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.21，Go Mobile 版本锁定在 go.mod。脚本生成 dist/astrocontroller.aar、dist/astrocontroller-sources.jar 和四款调试 APK，并分别调用 apksigner verify。Windows 对应命令为 `.\scripts\build.ps1 build-android`。签名为本地自动生成的调试密钥，不提供发行签名或生产包。更新安装需同一签名。不要提交密钥、SDK 或缓存。
 
 ## 验证范围
 

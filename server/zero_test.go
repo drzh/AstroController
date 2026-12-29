@@ -166,6 +166,10 @@ func TestZeroFrames(t *testing.T) {
 			if result.Motion != "UNKNOWN" || r.Motion != "UNKNOWN" || r.RA.Ack != (mode == "ok" || mode == "lost_dec") || r.DEC.Ack != (mode == "ok") {
 				t.Fatal(r)
 			}
+			if r.Timing.RA.VersionMS == nil || (r.Timing.RA.ManualZeroMS != nil) != (mode != "version" && mode != "dirty_version") ||
+				(r.Timing.DEC.ManualZeroMS != nil) != r.RA.Ack || mode == "lost_dec" && r.Timing.DEC.Error != "connection_lost" || mode == "corrupt" && r.Timing.RA.Error != "invalid_reply" {
+				t.Fatal("unexpected timing", mode, r.Timing)
+			}
 			if mode == "ok" && len(r.Trace) != 12 {
 				t.Fatal("missing trace")
 			}

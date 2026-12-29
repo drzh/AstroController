@@ -1,16 +1,19 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.2
+# AstroController v0.6.4
+
+**Android Jog 可以让真实 CG-5 运动。** 固定档位和实际停转行为尚未在这台设备上验证。仅限现场有人、能立即物理断电时使用。无线断线后电机可能继续运动。
 
 Android Inspect 支持**手动确认后读取一次** CG-5 + SkyPortal 的电机版本和轴位置。Retroid Pocket 3 已成功读取一次双轴版本与位置。独立的 **Zero Check** 测试包可以向这套 CG-5 发送手动零速命令。回执无法证明机械停转。 界面默认中文，按 EN 切换英文。各应用分别保存语言偏好。
 
 | 入口 | Android 调试包 | 桌面启动参数 | 用途 |
 |---|---|---|---|
-| Inspect | `dist/AstroController-inspect-debug.apk` | `--real` | 设备档案、离线协议测试及日志。仅 Android 支持实机读取 |
+| Jog | `dist/AstroController-jog-debug.apk` | — | 每轮确认后允许一次 RA 或 DEC 低速点动。无跟踪控制 |
+| Inspect | `dist/AstroController-inspect-debug.apk` | `--real` | 设备档案、离线测试、位置对比及日志。仅 Android 支持实机读取 |
 | Zero Check | `dist/AstroController-stopcheck-debug.apk` | — | 每轮确认并核对双轴固件后，各发一次手动零速。无跟踪指令 |
 | Demo | `dist/AstroController-demo-debug.apk` | `--demo` | 手柄、触控、模拟跟踪和校准 |
 
-三款 APK 可并存。Demo 和 Inspect 可用同签名的 APK 分别覆盖安装 v0.6.1 并保留设置。Zero Check 单独安装。参见[安装说明](docs/ANDROID.md)。本工作区在 `dist/v0.6.1/` 保留旧版。桌面版在项目目录执行相应命令，然后访问程序显示的本机网址。
+四款 APK 可并存。可用同签名、同包名的 APK 分别覆盖安装 v0.6.3 并保留设置。参见[安装说明](docs/ANDROID.md)。本工作区在 `dist/v0.6.3/` 保留旧版。桌面版在项目目录执行相应命令，然后访问程序显示的本机网址。
 
 ```bash
 ./dist/astrocontroller --real
@@ -20,9 +23,19 @@ Android Inspect 支持**手动确认后读取一次** CG-5 + SkyPortal 的电机
 .\dist\AstroController.exe --real
 ```
 
+## Android 实机点动
+
+单独安装 [Jog](docs/jog-locked.png)。Demo 仍为模拟，Inspect 只读，Zero Check 仅验证手动零速回执。所有入口都不设置或关闭实机跟踪。v0.6.3 测试已结束，未取得实机位置对比记录。
+
+1. 仅限已核实的 CG-5、转接器和 SkyPortal。卸下镜筒和配重，检查两轴与线缆的活动空间。人在电源开关旁，确认设备静止、跟踪关闭。退出其他控制软件并核对自己的热点。
+2. 点击“准备点动”，逐项完成[现场确认](docs/jog-confirm.png)。程序核对两轴 MC 5.07 和两轴手动零速回执。等待显示[等待按住方向](docs/jog-ready.png)。
+3. 15 秒内按住一个屏幕方向，或先按住 L2 再按十字键。左右对应 RA− 和 RA+，上下对应 DEC+ 和 DEC−。符号表示命令方向。程序复查所选轴固件，随后请求固定 1 档。首次只做短促点动。
+4. 松开即请求手动零速，也可按“停止点动”或 B。先尝试停止活动轴，再向另一轴发零速。2 秒上限和 500 毫秒输入超时均依赖可用的通信链路。**若运动异常、松开后仍在运动或无法确认停转，立即物理断电。** 回执不能证明机械停转。
+5. 在现场核实设备。运动请求发出后，启动或停止回执缺失会[锁定本次会话](docs/jog-fault.png)。异常时不要重复操作。通过“本轮日志 → 分享日志”保存结果，另行记录实际方向及停转情况。详见[协议证据](docs/PROTOCOL.md#v064-单轴点动)和[安全限制](docs/SAFETY.md)。
+
 ## 核对安装版本
 
-三个应用在本机会话启动前就会在左上角标志旁显示 **v0.6.2**。在 Android Inspect 选择内置 CG-5 后，即使未连接 Wi-Fi，也应看到“仅限 CG-5”，并能点“读取实机”。参见[正常启动界面](docs/inspect-ready.png)。只有确认读取后才检查 Wi-Fi。
+四个应用在本机会话启动前就会在左上角标志旁显示 **v0.6.4**。在 Android Inspect 选择内置 CG-5 后，即使未连接 Wi-Fi，也应看到“仅限 CG-5”，并能点“读取实机”。参见[正常启动界面](docs/inspect-ready.png)。只有确认读取后才检查 Wi-Fi。
 
 若 Inspect 启动失败，底部会显示失败环节。点“重试启动”只重建本机会话。旧版在 WebView 无法填充设备列表时，也可能显示“实机连接未开放”。桌面版 Inspect 仍仅支持离线测试。
 
@@ -39,13 +52,21 @@ Android Inspect 支持**手动确认后读取一次** CG-5 + SkyPortal 的电机
 
 [确认窗口](docs/inspect-confirm.png) · [协议证据](docs/PROTOCOL.md) · [安全限制](docs/SAFETY.md)
 
+## 对比两次 CG-5 读数
+
+**离线示例。** 在 Inspect 中选择 CG-5，选“CG-5 抓包 · 位置对比”，点击“运行离线测试”。[对比表](docs/inspect-pair.png)使用官方 App 抓包中每轴两次历史位置，来源为 `capture`。不连接设备，不记录新报文，也不会把历史样例用作实机基准。
+
+**Android Inspect。** 两次读取须使用同一台已核实的赤道仪和同一热点，保持设备静止、跟踪关闭。完整读取一次后，点“位置对比 → 再次读取…”，在 30 秒内重新确认读取。也可直接点“读取实机”。每次都需单独确认，不自动轮询。单次位置查询最多等待 3 秒，整轮仍限 7 秒。
+
+[结果示例](docs/inspect-delta.png)列出两个 24 位计数、位置回复间隔、带符号的差值及平均变化率。按短弧计算，假定期间转动不足半圈。通信延迟会影响估计，计数相同也不能证明机械停转。读取失败、基准过期、切换档案、清除结果或退出会话后需重新建立基准。保存第二次诊断日志即可保留两组计数。
+
 ## Android 双轴手动零速回执测试
 
 **仅限已验证的这套 CG-5 和 SkyPortal。** 本测试不能用于急停，也不关闭跟踪。[首次实机日志](docs/PROTOCOL.md#zero-check-双轴实机回执)已确认两轴分别回执，运动状态仍为未知。[回执示例](docs/zero-replies.png)截图使用模拟数据。
 
 1. 确认设备静止、跟踪已关闭，镜筒和配重已卸下，两轴无碰撞或缠线风险，人在现场且能立即物理断电。关闭其他控制软件，核对自己的 SkyPortal 热点。
 2. 打开 [Zero Check](docs/zero-ready.png)，可选“记录本轮报文”，点击“准备测试”。每轮在[现场确认窗口](docs/zero-confirm.png)逐项勾选四项。取消不会发包。点“确认发送一次”后，在同一连接上查询 RA、DEC 固件。两轴均为 5.07 才向 RA 发一次手动零速，收到有效 RA 回执后才向 DEC 发一次。
-3. 任一步失败即结束，不自动重试。请现场核实设备状态。收到两轴回执后仍显示**运动状态未知**。离开前通过“诊断日志 → 分享日志”保存结果，核对 `manual_zero_ack` 和各轴的 `ack` 值。
+3. 任一步失败即结束，不自动重试。请现场核实设备状态。收到两轴回执后仍显示**运动状态未知**。离开前通过“诊断日志 → 分享日志”保存结果，核对 `manual_zero_ack` 和各轴的 `ack` 值。每轴还显示版本查询和手动零速请求的耗时，包含通信和回执验证时间。
 
 ## 离线诊断
 
