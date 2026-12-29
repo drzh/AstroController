@@ -7,7 +7,8 @@ header,.bar,.spec,footer,footer div{display:flex;align-items:center;gap:12px}
 .bar,.spec,footer{justify-content:space-between}
 .grow{flex:1}
 h1,h2,p{margin:0}
-h1{font-size:1.3em;letter-spacing:-.04em}
+#version{font-size:clamp(12px,.72em,16px);font-weight:600;letter-spacing:0;color:var(--muted);font-variant-numeric:tabular-nums}
+h1{white-space:nowrap;font-size:1.3em;letter-spacing:-.04em}
 h2{font-size:1.18em}
 img{width:36px;border-radius:25%}
 :root:not(.day) img{filter:grayscale(1) sepia(1) saturate(6) hue-rotate(310deg) brightness(.82)}
@@ -39,6 +40,11 @@ footer b{color:var(--act)}
 dialog{width:min(94%,580px);max-height:96vh}
 dialog::backdrop{background:#000a}
 .wide{grid-column:1/-1}
+#verify[open]{display:grid;gap:16px}
+#verify .trace input{flex:none}
+#verify .trace span{color:inherit}
+#connect:enabled,#source[data-live=true],article[data-partial=true] .spec b{color:var(--act)}
+#connect:enabled{border-color:var(--act)}
 #logView p{margin-top:10px}
 pre{background:var(--bg);border-radius:8px;padding:12px;overflow:auto;max-height:48vh}
 @media(max-width:850px),(max-height:560px){

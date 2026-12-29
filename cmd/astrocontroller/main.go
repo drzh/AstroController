@@ -36,7 +36,7 @@ func main() {
 	minor := flag.Uint("sim-minor", 7, "simulated MC 5.xx minor version, 0-99")
 	flag.Parse()
 	if *demo == *real || flag.NArg() != 0 || (*real && *tcp != 0) {
-		log.Fatal("v0.5.0 requires --demo or --real. --sim-port is Demo only. Hardware is disabled.")
+		log.Fatal("v" + server.Version + " requires --demo or --real. --sim-port is Demo only. Hardware is disabled.")
 	}
 	if *minor > 99 || *delay < 0 || *delay > 4*time.Second {
 		log.Fatal("invalid simulator options")
@@ -55,7 +55,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		log.Printf("AstroController v0.5.0 READ ONLY · hardware blocked · http://localhost:%s", number)
+		log.Printf("AstroController v%s READ ONLY · hardware blocked · http://localhost:%s", server.Version, number)
 		serve(l, app)
 		return
 	}
@@ -94,7 +94,7 @@ func main() {
 		log.Printf("DEMO read-only AUX simulator %s", aux.Addr())
 		go func() { log.Fatal(t.Serve(aux)) }()
 	}
-	log.Printf("AstroController v0.5.0 DEMO http://localhost:%s", number)
+	log.Printf("AstroController v%s DEMO http://localhost:%s", server.Version, number)
 	serve(l, app)
 }
 func serve(l net.Listener, app *server.Server) {

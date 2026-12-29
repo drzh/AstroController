@@ -8,7 +8,8 @@ svg{height:23px;width:23px;fill:none;stroke:currentColor;stroke-width:1.6;stroke
 .brand{width:40px;height:auto;border-radius:25%}
 :root:not(.day) .brand{filter:grayscale(1) sepia(1) saturate(6) hue-rotate(310deg) brightness(.82)}
 h1,h2,p{margin:0}
-h1{font-size:22px;letter-spacing:-.7px}
+#version{font-size:clamp(12px,.72em,16px);font-weight:600;letter-spacing:0;color:var(--muted);font-variant-numeric:tabular-nums}
+h1{white-space:nowrap;font-size:22px;letter-spacing:-.7px}
 h2{justify-content:space-between;font-size:20px}
 .demo,kbd{font-size:12px;letter-spacing:1.5px;border:1px solid;padding:3px 8px;border-radius:5px}
 .demo{color:var(--accent);background:var(--selected)}
@@ -65,7 +66,8 @@ dialog>button{display:inline-flex;margin:4px}
 @media(max-width:820px){
  .panels{grid-template-columns:1fr}
  header,.status{flex-wrap:wrap;gap:7px}header .grow,.status .grow{display:none}
- h1{font-size:18px}.brand{width:26px}.status{justify-content:space-between}
+ #version{font-size:clamp(12px,.72em,16px);font-weight:600;letter-spacing:0;color:var(--muted);font-variant-numeric:tabular-nums}
+h1{white-space:nowrap;font-size:18px}.brand{width:26px}.status{justify-content:space-between}
  .status div{min-width:26%}.status button{flex:1}
  .details{min-width:145px}.manualBody{gap:8px}
  #stop{font-size:16px}kbd{display:none}#notice{font-size:12px}
@@ -151,7 +153,8 @@ dialog p,dialog h3{margin:12px 0}
  main,.android main{width:98%;gap:clamp(4px,1.2vh,8px);padding:4px 0;grid-template-rows:auto auto 1fr auto;min-height:100vh;min-height:100dvh}
  header,.status,footer{gap:7px;flex-wrap:nowrap}
  header .grow,.status .grow{display:block}
- h1{font-size:17px}.brand{width:26px;height:26px}.demo{font-size:10px;padding:2px 5px}
+ #version{font-size:clamp(12px,.72em,16px);font-weight:600;letter-spacing:0;color:var(--muted);font-variant-numeric:tabular-nums}
+h1{white-space:nowrap;font-size:17px}.brand{width:26px;height:26px}.demo{font-size:10px;padding:2px 5px}
  button,select,input,.details button{min-height:clamp(30px,8.8vh,42px);padding:4px 9px;border-radius:7px}
  section,.panel{padding:clamp(5px,1.6vh,11px) clamp(7px,1.6vw,15px);border-radius:11px}
  .status{padding-top:4px;padding-bottom:4px;justify-content:flex-start}
@@ -196,7 +199,10 @@ dialog p,dialog h3{margin:12px 0}
  .pad,.android .pad{width:min(52%,39vh)}
 }
 @media (min-width:520px) and (max-width:640px) and (max-height:600px){
- header .brand{display:none}
+ header{gap:5px}
+ header h1{font-size:15px}
+ header .brand{width:23px;height:23px}
+ header button{padding:4px 7px}
  .status div{min-width:13%}
  .status button,.details button{padding:4px 6px;font-size:12px}
  .status div label{font-size:10px}

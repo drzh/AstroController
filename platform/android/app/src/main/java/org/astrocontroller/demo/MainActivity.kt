@@ -13,37 +13,45 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
 import org.astrocontroller.bridge.Bridge
+import org.astrocontroller.bridge.Display
 
 class MainActivity : Activity() {
-    private val inspect = BuildConfig.BUILD_TYPE == "inspect"
+    private val diagnostic = BuildConfig.BUILD_TYPE in setOf("inspect", "stopcheck")
     private var browser: WebView? = null
 
     private val input = ControllerInput { js -> browser?.evaluateJavascript(js, null) }
     private val inputManager by lazy { requireNotNull(getSystemService(InputManager::class.java)) }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!inspect && browser != null && hasWindowFocus() && input.key(event)) return true
+        if (!diagnostic && browser != null && hasWindowFocus() && input.key(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (!inspect && browser != null && hasWindowFocus() && input.motion(event)) return true
+        if (!diagnostic && browser != null && hasWindowFocus() && input.motion(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!inspect) { if (hasFocus) input.focusGained() else input.reset() }
+        if (!diagnostic) { if (hasFocus) input.focusGained() else input.reset() }
     }
 
     override fun onResume() {
         super.onResume()
         if (browser != null) return
         try {
-            val start = Uri.parse(if (inspect) Bridge.startReadOnly(filesDir.absolutePath) else Bridge.start(filesDir.absolutePath))
-            fun allowed(uri: Uri) = uri.scheme == "http" && uri.authority == start.authority
             val view = WebView(this)
             browser = view
+            val start = Uri.parse(startApp(applicationContext, object : Display {
+                override fun keepScreenOn(enabled: Boolean) {
+                    runOnUiThread {
+                        // An old session must never change a replacement WebView.
+                        if (browser === view) view.keepScreenOn = enabled
+                    }
+                }
+            }))
+            fun allowed(uri: Uri) = uri.scheme == "http" && uri.authority == start.authority
             view.setBackgroundColor(android.graphics.Color.BLACK)
             view.settings.apply {
                 javaScriptEnabled = true
@@ -53,7 +61,7 @@ class MainActivity : Activity() {
             }
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (inspect && request.isForMainFrame && request.hasGesture() && allowed(request.url)
+                    if (diagnostic && request.isForMainFrame && request.hasGesture() && allowed(request.url)
                         && request.url.path == "/share" && allowed(Uri.parse(view.url ?: ""))) {
                         view.evaluateJavascript("document.getElementById('log').textContent") { result ->
                             val log = JSONTokener(result ?: "null").nextValue() as? String
@@ -72,18 +80,22 @@ class MainActivity : Activity() {
                     if (allowed(request.url)) null else WebResourceResponse("text/plain", "UTF-8", null)
             }
             setContentView(view)
-            if (!inspect) inputManager.registerInputDeviceListener(input, null)
+            if (!diagnostic) inputManager.registerInputDeviceListener(input, null)
             view.requestFocus()
             view.loadUrl(start.toString())
         } catch (e: Exception) {
+            browser?.keepScreenOn = false
+            browser?.destroy()
+            browser = null
             Bridge.stop()
             setContentView(TextView(this).apply { text = "AstroController startup failed / 启动失败" })
         }
     }
 
     override fun onPause() {
-        if (!inspect) inputManager.unregisterInputDeviceListener(input)
+        if (!diagnostic) inputManager.unregisterInputDeviceListener(input)
         input.reset()
+        browser?.keepScreenOn = false
         // Invalidate control in Go even when JS is suspended or the page has crashed.
         Bridge.stop()
         browser?.let {

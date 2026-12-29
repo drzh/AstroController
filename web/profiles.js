@@ -51,7 +51,7 @@ export function profiles(api,t,reset,android) {
     $('bindings').append(label)
   }
   function edit(config) {
-    $('bindings').replaceChildren()
+    $('bindings').textContent=''
     $('mappingNote').textContent = ''
     $('tuning').hidden = !isPad()
     $('saveProfile').disabled = !ready || (isPad() && !id)

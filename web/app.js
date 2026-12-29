@@ -1,3 +1,4 @@
+import {screenOption} from './screen.js'
 import {profiles} from './profiles.js'
 import {inputs} from './input.js'
 
@@ -43,6 +44,8 @@ const strings = {
   defaults:['恢复默认值','Load defaults'],save:['保存映射','Save profile'],saved:['映射已保存。请松开按键。','Saved. Release all controls.'],
   invalid_profile:['请检查重复项，保留停止和使能按钮，迟滞必须小于死区。','Use unique bindings, keep stop and enable, and set hysteresis below dead zone.'],
   faults:['模拟故障','Simulated faults'], 'lost-ack':['丢失停止回执','Lose stop ACK'], 'drop-heartbeats':['丢弃手动续租','Drop heartbeats'],
+  'lost-ra-ack':['丢失 RA 停止回执','Lose RA stop ACK'], 'lost-dec-ack':['丢失 DEC 停止回执','Lose DEC stop ACK'],
+  rate_failed:['速度未确认，已停止。请重新授权。','Rate unconfirmed. Stopped. Authorize again.'],
   'link-loss':['断线并停止','Disconnect and stop'], 'link-loss-running':['断线后继续运动','Disconnect and keep moving'], clearFault:['取消故障预设','Clear pending fault'],
   faultHelp:['断线立即生效，其他故障仅作用于下一次模拟操作。运动未知时需再次全部停止。','Disconnects happen immediately. Other faults apply once. If motion is unknown, press STOP ALL again.'],
   lease:['租约','Lease'],limit:['剩余时间','Time left'], failStop:['下次停止失败','Next stop will fail'],
@@ -68,6 +71,7 @@ document.documentElement.classList.toggle('android',android || /Android/i.test(n
 let lang = 'zh', theme = 'night', token, socket, state, seq = 0, selected = 'sidereal'
 let speed = 1, touch = false, message = ''
 const t = key => strings[key]?.[lang === 'en' ? 1 : 0] ?? key
+const display=screenOption(api,android)
 const modes = ['sidereal','solar','lunar','custom']
 const rates = [15.041067,15,14.492]
 const dialog = $('diagnostics')
@@ -79,6 +83,7 @@ function preferences() {
   document.documentElement.classList.toggle('day',theme === 'day')
   for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i)
   $('lang').textContent = lang === 'zh' ? 'EN' : '中文'
+  display.paint()
   $('theme').textContent = t(theme === 'night' ? 'day' : 'night')
   render()
 }
@@ -141,7 +146,7 @@ function render() {
   $('firmware').textContent = state?.versions[0] ? state.versions.join(' / ') : '— / —'
   $('motion').textContent = t(state?.motion || 'UNKNOWN') + (manual ? ' · ' + state.direction.toUpperCase() : '')
   $('current').textContent = t(state?.mode || 'unknown') + (tracking ? ' · ' + state.rate.toFixed(5) + ' ″/s' : '')
-  for (const axis of ['ra','dec']) $(axis).textContent = !conn || conn === 'DISCONNECTED' ? '—' : state.position[axis].toFixed(4)+'°'
+  for (const axis of ['ra','dec']) $(axis).textContent = !conn || conn === 'DISCONNECTED' ? '—' : (state.position[axis].toFixed(4)==='360.0000'?'0.0000':state.position[axis].toFixed(4))+'°'
   for (const b of document.querySelectorAll('[data-dir]')) {
     b.disabled = !touch
     b.classList.toggle('active',state?.direction === b.dataset.dir)
@@ -152,8 +157,10 @@ function render() {
   // rate and manual speed. Keep all safety warnings above this readout.
   const rates = state?.axisRates
   const signed = value => (value>0 ? '+' : '') + (Number.isInteger(value) ? value : value.toFixed(3))
+  const missing = conn==='FAULT' && state.confirmed.ra!==state.confirmed.dec ?
+    (state.confirmed.ra?'DEC ':'RA ') : ''
   $('notice').textContent = hint === 'ready' && rates ?
-    'RA '+signed(rates.ra)+'  ·  DEC '+signed(rates.dec)+' ″/s' : t(hint)
+    'RA '+signed(rates.ra)+'  ·  DEC '+signed(rates.dec)+' ″/s' : missing+t(hint)
 }
 
 async function api(path,body) {
@@ -328,7 +335,7 @@ async function init() {
   token = (await api('session')).token
   socket = new WebSocket('ws://'+location.host+'/api/v1/ws')
   socket.onopen = () => socket.send(JSON.stringify({token}))
-  socket.onclose = () => {state=null;controls.reset();message='offline';render()}
+  socket.onclose = () => {display.disconnect();state=null;controls.reset();message='offline';render()}
   let initialized = false
   socket.onmessage = event => {
     const {state:next,error} = JSON.parse(event.data)
@@ -338,6 +345,7 @@ async function init() {
       Promise.all([api('config'),mappings.load()]).then(([p])=>{
         lang=p.language
         theme=p.theme
+        if(socket.readyState===1)display.load(p.keepScreenOn)
       }).catch(problem).finally(()=>{
         preferences()
         $('lang').disabled = $('theme').disabled = false

@@ -14,13 +14,13 @@ import (
 	"unicode"
 
 	"astrocontroller/core/mount"
+	"astrocontroller/core/safety"
+	"astrocontroller/core/transport"
 	"astrocontroller/drivers"
 	"astrocontroller/web"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
-
-const version = "0.5.0"
 
 type instrument struct {
 	Name    string `json:"name"`
@@ -49,10 +49,11 @@ func (d instrument) same(other instrument) bool {
 }
 
 type deviceFile struct {
-	Schema   int          `json:"schemaVersion"`
-	Language string       `json:"language"`
-	Theme    string       `json:"theme"`
-	Devices  []instrument `json:"devices"`
+	KeepScreenOn bool         `json:"keepScreenOn"`
+	Schema       int          `json:"schemaVersion"`
+	Language     string       `json:"language"`
+	Theme        string       `json:"theme"`
+	Devices      []instrument `json:"devices"`
 }
 
 func (f deviceFile) valid() bool {
@@ -72,15 +73,19 @@ func (f deviceFile) valid() bool {
 	return true
 }
 
-// A read-only server has no controller, motor, or physical dialer. The address
-// in a saved profile is deliberately absent from the scan request and log.
+// Inspect has no controller or motor. Only the Android Inspect host supplies
+// a fixed SkyPortal connector. Profile addresses never enter the connector.
 type inspection struct {
-	mu      sync.Mutex
-	file    deviceFile
-	clients map[string]*inspectionClient
+	check    safety.ZeroCheck
+	open     transport.Open
+	scanning bool
+	mu       sync.Mutex
+	file     deviceFile
+	clients  map[string]*inspectionClient
 }
 
 type inspectionClient struct {
+	Zero       *zeroReport
 	Generation uint64      `json:"generation"`
 	Busy       bool        `json:"busy"`
 	Report     *scanReport `json:"report,omitempty"`
@@ -99,6 +104,15 @@ type scanReport struct {
 }
 
 func NewReadOnly(port, path string) (*Server, error) {
+	return NewInspector(port, path, nil)
+}
+
+// NewInspector accepts an optional platform capability for a fixed endpoint.
+func NewInspector(port, path string, open transport.Open) (*Server, error) {
+	return newInspection(port, path, open, nil)
+}
+
+func newInspection(port, path string, open transport.Open, check safety.ZeroCheck) (*Server, error) {
 	cfg := deviceFile{Schema: 1, Theme: "night", Language: "zh", Devices: []instrument{}}
 	b, err := os.ReadFile(path)
 	if err == nil {
@@ -110,12 +124,21 @@ func NewReadOnly(port, path string) (*Server, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	assets, err := fs.Sub(web.Inspect, "inspect")
+	var assets fs.FS
+	if check == nil {
+		assets, err = fs.Sub(web.Inspect, "inspect")
+	} else {
+		assets, err = fs.Sub(web.StopCheck, "stopcheck")
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &Server{port: port, path: path, sessions: map[string]time.Time{}, files: http.FileServerFS(assets),
-		inspect: &inspection{file: cfg, clients: make(map[string]*inspectionClient)}}, nil
+	files, err := web.Handler(assets, Version)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{port: port, path: path, sessions: map[string]time.Time{}, files: files,
+		inspect: &inspection{check: check, open: open, file: cfg, clients: make(map[string]*inspectionClient)}}, nil
 }
 func (c *inspectionClient) clear() {
 	if c.cancel != nil {
@@ -132,7 +155,14 @@ func (x *inspection) remove(id string) {
 	}
 }
 func (x *inspection) status(c *inspectionClient) map[string]any {
-	return map[string]any{"motion": "UNKNOWN", "connection": "DISCONNECTED", "source": "offline", "hardware": false, "readOnly": true, "generation": c.Generation, "busy": c.Busy, "report": c.Report}
+	source := "offline"
+	if c.Report != nil {
+		source = c.Report.Source
+	}
+	if x.check != nil {
+		return map[string]any{"motion": "UNKNOWN", "connection": "DISCONNECTED", "readOnly": false, "zeroCheck": true, "generation": c.Generation, "busy": c.Busy, "report": c.Zero}
+	}
+	return map[string]any{"motion": "UNKNOWN", "connection": "DISCONNECTED", "source": source, "hardware": x.open != nil, "readOnly": true, "generation": c.Generation, "busy": c.Busy, "report": c.Report}
 }
 func (x *inspection) socket(ctx context.Context, ws *websocket.Conn, id string) {
 	x.mu.Lock()
@@ -168,7 +198,15 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 		case "status":
 			reply(w, 200, x.status(c))
 		case "capabilities":
-			reply(w, 200, map[string]any{"version": version, "demo": false, "readOnly": true, "hardware": false, "motion": false, "reason": "BLOCKED_ON_HARDWARE", "combinations": drivers.Catalog()})
+			if x.check != nil {
+				reply(w, 200, map[string]any{"version": Version, "zeroCheck": true, "readOnly": false, "motion": false, "hardware": true})
+				return
+			}
+			cap := map[string]any{"version": Version, "demo": false, "readOnly": true, "hardware": x.open != nil, "motion": false, "combinations": drivers.Catalog()}
+			if x.open == nil {
+				cap["reason"] = "BLOCKED_ON_HARDWARE"
+			}
+			reply(w, 200, cap)
 		case "config":
 			reply(w, 200, x.file)
 		default:
@@ -181,9 +219,15 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if x.check != nil && path != "config" && path != "disconnect" {
+		if path == "zero-check" {
+			x.verifyZero(w, r, id, c)
+		} else {
+			fail(w, 403, "zero_only")
+		}
+		return
+	}
 	switch path {
-	case "connect":
-		fail(w, 409, "BLOCKED_ON_HARDWARE")
 	case "config", "device", "forget":
 		next := x.file
 		next.Devices = append([]instrument{}, x.file.Devices...)
@@ -235,8 +279,14 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 	case "disconnect":
 		c.clear()
 		reply(w, 200, x.status(c))
-	case "sample":
+	case "sample", "connect":
+		live := path == "connect"
+		if live && x.open == nil {
+			fail(w, 409, "BLOCKED_ON_HARDWARE")
+			return
+		}
 		var in struct {
+			Confirm                  bool
 			Model, Adapter, Scenario string
 			Trace                    bool
 			Generation               uint64
@@ -250,27 +300,50 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 			fail(w, 400, "invalid_device")
 			return
 		}
-		if c.Busy || c.Generation != in.Generation {
+		if in.Confirm != live || live && (combo.Model != "cg5" || combo.Adapter != "skyportal" || in.Scenario != "") {
+			fail(w, 403, "read_only")
+			return
+		}
+		if c.Busy || c.Generation != in.Generation || (live && x.scanning) {
 			fail(w, 409, "stale")
 			return
 		}
 		c.clear()
 		gen := c.Generation
-		ctx, cancel := context.WithCancel(r.Context())
+		if live {
+			x.scanning = true
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 		c.Busy, c.cancel = true, cancel
 		// Never hold the session mutex during I/O. A disconnect invalidates
 		// this generation even if a driver returns just after cancellation.
 		x.mu.Unlock()
-		report, err := sample(ctx, combo, in.Scenario, in.Trace)
+		var report *scanReport
+		var err error
+		if live {
+			report, err = readSkyPortal(ctx, combo, x.open, in.Trace)
+		} else {
+			report, err = sample(ctx, combo, in.Scenario, in.Trace)
+		}
 		cancel()
 		x.mu.Lock()
+		if live {
+			x.scanning = false
+		}
 		if c.Generation != gen || x.clients[id] != c {
 			fail(w, 409, "stale")
 			return
 		}
 		c.Busy, c.cancel = false, nil
 		if err != nil {
-			fail(w, 400, "sample_failed")
+			switch {
+			case errors.Is(err, ErrWiFi):
+				fail(w, 409, "wifi_required")
+			case live:
+				fail(w, 502, "connect_failed")
+			default:
+				fail(w, 400, "sample_failed")
+			}
 			return
 		}
 		c.Report = report
@@ -278,6 +351,22 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 	default:
 		fail(w, 403, "read_only")
 	}
+}
+
+var ErrWiFi = errors.New("SkyPortal Wi-Fi required")
+
+func readSkyPortal(ctx context.Context, combo drivers.Combination, open transport.Open, detailed bool) (*scanReport, error) {
+	conn, err := open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &scanReport{Model: combo.Model, Adapter: combo.Adapter, Driver: combo.Driver, Source: "skyportal", Scenario: "read_once"}
+	var trace *drivers.Trace
+	if detailed {
+		trace = &out.Trace
+	}
+	out.RA, out.DEC = drivers.ReadSkyPortal(ctx, conn, trace)
+	return out, ctx.Err()
 }
 
 func sample(ctx context.Context, combo drivers.Combination, scenario string, detailed bool) (*scanReport, error) {

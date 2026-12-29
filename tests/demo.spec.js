@@ -220,6 +220,18 @@ test('manual heartbeat loss, lost acknowledgment, simulated disconnections',asyn
   await page.keyboard.up('Shift')
   await el(page,'track').click()
   await expect(motion).toHaveText('Tracking')
+  for(const axis of ['ra','dec']){
+    await fault('lost-'+axis+'-ack')
+    await expect(el(page,'notice')).toContainText('Lose '+axis.toUpperCase())
+    await el(page,'stop').click()
+    await expect(motion).toHaveText('Unknown')
+    await expect(el(page,'notice')).toContainText(axis.toUpperCase()+' Stop unconfirmed')
+    await expect(el(page,'track')).toBeDisabled()
+    await el(page,'stop').click()
+    await el(page,'authorize').click()
+    await el(page,'track').click()
+    await expect(motion).toHaveText('Tracking')
+  }
   await fault('lost-ack')
   await expect(el(page,'notice')).toContainText('Lose stop ACK')
   await el(page,'stop').click()

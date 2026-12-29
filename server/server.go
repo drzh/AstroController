@@ -17,6 +17,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+const Version = "0.6.2"
+
 type Server struct {
 	sup        *safety.Supervisor
 	inspect    *inspection
@@ -25,9 +27,10 @@ type Server struct {
 	prefs      Preferences
 	mu         sync.Mutex
 	// Zero expiry denotes an authenticated, live WebSocket.
-	sessions map[string]time.Time
-	closed   bool
-	files    http.Handler
+	sessions      map[string]time.Time
+	closed        bool
+	files         http.Handler
+	screenChanged func(bool)
 }
 
 func New(port, path string, sup *safety.Supervisor) (*Server, error) {
@@ -38,7 +41,11 @@ func New(port, path string, sup *safety.Supervisor) (*Server, error) {
 	if sup != nil {
 		sup.SetInitialPolicy(p.ManualDuringTracking, p.CalibrationPPM)
 	}
-	return &Server{sup: sup, port: port, path: path, prefs: p, sessions: map[string]time.Time{}, files: http.FileServerFS(web.Files)}, nil
+	files, err := web.Handler(web.Files, Version)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{sup: sup, port: port, path: path, prefs: p, sessions: map[string]time.Time{}, files: files}, nil
 }
 
 func reply(w http.ResponseWriter, code int, data any) {
@@ -151,6 +158,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "unauthorized")
 		return
 	}
+	if path == "screen" && r.Method == "POST" {
+		s.screenAPI(w, r)
+		return
+	}
 	if s.inspect != nil {
 		s.inspectionAPI(w, r, id, path)
 		return
@@ -166,7 +177,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(w, 200, s.sup.Status(id))
 			return
 		case "capabilities":
-			reply(w, 200, map[string]any{"version": version, "demo": true, "hardware": false, "leaseMs": safety.Lease.Milliseconds(), "limitMs": safety.Limit.Milliseconds()})
+			reply(w, 200, map[string]any{"version": Version, "demo": true, "hardware": false, "leaseMs": safety.Lease.Milliseconds(), "limitMs": safety.Limit.Milliseconds()})
 			return
 		case "config":
 			s.configMu.Lock()
@@ -185,6 +196,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.configMu.Lock()
+			p.KeepScreenOn = s.prefs.KeepScreenOn
 			p.ManualDuringTracking = s.prefs.ManualDuringTracking
 			p.CalibrationPPM = s.prefs.CalibrationPPM
 			err := save(s.path, p)

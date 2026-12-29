@@ -43,6 +43,7 @@ test('compact Android layout, native button edges, deadman and continued trackin
     await page.setViewportSize({width:720,height:360})
     await page.goto((await lines.next()).value)
     await expect(page.locator('html')).toHaveAttribute('data-ready','true')
+    await expect(by('version')).toHaveText('v'+require('../package.json').version)
     await expect(by('modes')).toBeHidden()
     await by('modeSelect').selectOption('solar')
     await by('connect').tap()
@@ -60,6 +61,8 @@ test('compact Android layout, native button edges, deadman and continued trackin
         if (width===720 || width===640) await page.screenshot({path:'test-results/android-'+lang+'-'+width+'.png',fullPage:true})
         expect.soft(size,lang+' '+width).toEqual([width,height])
         await expect(by('stop')).toBeInViewport({ratio:1})
+        await expect(page.locator('header .brand')).toBeInViewport({ratio:1})
+        await expect(by('version')).toBeInViewport({ratio:1})
       }
     }
     // Drive native L2+D-pad at the Activity heartbeat interval. The displayed

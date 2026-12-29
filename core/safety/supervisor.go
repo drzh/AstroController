@@ -1,4 +1,4 @@
-// Package safety owns the single, synchronous Demo motion authority.
+// Package safety supervises Demo motion and the isolated manual-zero test.
 package safety
 
 import (
@@ -30,12 +30,13 @@ type Intent struct {
 	Speed          int     `json:"speed"`
 }
 type Status struct {
-	CalibrationPPM       int         `json:"calibrationPPM"`
-	AxisRates            mount.Rates `json:"axisRates,omitzero"`
-	ManualDuringTracking bool        `json:"manualDuringTracking"`
-	Fault                string      `json:"fault"`
-	LeaseMS              int64       `json:"leaseMs"`
-	LimitMS              int64       `json:"limitMs"`
+	Confirmed            mount.Confirmation `json:"confirmed"`
+	CalibrationPPM       int                `json:"calibrationPPM"`
+	AxisRates            mount.Rates        `json:"axisRates,omitzero"`
+	ManualDuringTracking bool               `json:"manualDuringTracking"`
+	Fault                string             `json:"fault"`
+	LeaseMS              int64              `json:"leaseMs"`
+	LimitMS              int64              `json:"limitMs"`
 
 	Generation      uint64         `json:"generation"`
 	Connection      string         `json:"connection"`
@@ -75,7 +76,7 @@ func (s *Supervisor) SetInitialPolicy(enabled bool, ppm int) {
 }
 
 // Stopping is synchronous in Demo. Invalidate every previously issued intent,
-// even on failure. A failed stop leaves virtual motor rates untouched.
+// even on failure. A missing acknowledgement revokes both axes.
 func (s *Supervisor) stop(at time.Time, why string) error {
 	p := &s.state
 	// Releasing an in-lease correction removes just the manual component.
@@ -91,15 +92,22 @@ func (s *Supervisor) stop(at time.Time, why string) error {
 	p.Mode = "off"
 	fault := p.Fault
 	p.Fault = ""
-	if fault == "fail-stop" || fault == "lost-ack" {
-		if fault == "lost-ack" {
-			s.device.SetRates(at, 0, 0)
-		}
+	switch fault {
+	case "fail-stop":
+		p.Confirmed = mount.Confirmation{}
+	case "lost-ack", "lost-ra-ack", "lost-dec-ack":
+		// On an injected lost ACK, also cancel any retained tracking.
+		p.Confirmed = s.device.SetRates(at, 0, 0)
+		p.Confirmed.RA = p.Confirmed.RA && fault == "lost-dec-ack"
+		p.Confirmed.DEC = p.Confirmed.DEC && fault == "lost-ra-ack"
+	default:
+		p.Confirmed = s.device.SetRates(at, target, 0)
+	}
+	if !p.Confirmed.Both() {
 		p.Motion, p.Connection, p.Reason, p.Mode = "UNKNOWN", "FAULT", "stop_failed", "unknown"
 		s.owner = ""
 		return errors.New("stop_failed")
 	}
-	s.device.SetRates(at, target, 0)
 	p.Motion = "OFF"
 	if target != 0 {
 		p.Motion, p.Rate, p.Mode = "TRACKING", target, mode
@@ -108,6 +116,20 @@ func (s *Supervisor) stop(at time.Time, why string) error {
 		p.Connection = "READ_ONLY"
 	}
 	return nil
+}
+
+func (s *Supervisor) startRates(now time.Time, ra, dec float64) error {
+	p := &s.state
+	p.Confirmed = s.device.SetRates(now, ra, dec)
+	if p.Confirmed.Both() {
+		return nil
+	}
+	if err := s.stop(now, "rate_failed"); err != nil {
+		return err
+	}
+	s.owner = ""
+	p.Connection = "READ_ONLY"
+	return errors.New("rate_failed")
 }
 
 func (s *Supervisor) tick(now time.Time) {
@@ -251,7 +273,7 @@ func (s *Supervisor) Apply(id string, in Intent) error {
 		case "link-loss-running":
 			p.Fault = "fail-stop"
 			return s.disconnect(now, "link_loss")
-		case "lost-ack", "fail-stop", "drop-heartbeats", "":
+		case "lost-ack", "lost-ra-ack", "lost-dec-ack", "fail-stop", "drop-heartbeats", "":
 			p.Fault = in.Fault
 			return nil
 		default:
@@ -280,8 +302,7 @@ func (s *Supervisor) Apply(id string, in Intent) error {
 			return err
 		}
 		p.Motion, p.Mode, p.Rate, p.Reason = "TRACKING", in.Mode, r, ""
-		s.device.SetRates(now, r, 0)
-		return nil
+		return s.startRates(now, r, 0)
 	case "manual":
 		if p.Motion == "TRACKING" && !p.ManualDuringTracking {
 			return errors.New("manual_disabled")
@@ -313,7 +334,9 @@ func (s *Supervisor) Apply(id string, in Intent) error {
 			s.limit = now.Add(Limit)
 			s.deadline = now
 			p.Motion, p.Direction, p.Speed, p.Reason = "MANUAL", in.Direction, in.Speed, ""
-			s.device.SetRates(now, p.Rate+ra, dec)
+			if err := s.startRates(now, p.Rate+ra, dec); err != nil {
+				return err
+			}
 		}
 		if p.Fault == "drop-heartbeats" && now.Before(s.deadline) {
 			return nil

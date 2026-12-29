@@ -1,5 +1,5 @@
 // Package transport handles one bounded exchange on an already connected
-// stream or datagram socket. Only the offline fixture creates sockets.
+// stream or datagram socket.
 package transport
 
 import (
@@ -15,6 +15,12 @@ type Open func(context.Context) (net.Conn, error)
 
 func Exchange(ctx context.Context, c net.Conn, request []byte, read func(io.Reader) ([]byte, error)) ([]byte, error) {
 	defer c.Close()
+	return ExchangeOnStream(ctx, c, request, read)
+}
+
+// ExchangeOnStream leaves ownership with the caller. The caller must close
+// the stream on any error and serialize requests with distinct replies.
+func ExchangeOnStream(ctx context.Context, c net.Conn, request []byte, read func(io.Reader) ([]byte, error)) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

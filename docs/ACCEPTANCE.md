@@ -1,3 +1,65 @@
+# v0.6.2 屏幕常亮与手动零速回执测试 · 2026-12-28
+
+用户已确认现场条件，并单独授权在本套 CG-5 上逐次确认手动零速回执测试。已核对官方 App 抓包的[双轴手动零速请求和回执](PROTOCOL.md#双轴手动零速回执证据)。开发机只在内存和回环上测试，未连接 SkyPortal 或电机。
+
+**实机双轴手动零速回执通过一次。** 用户提供的 v0.6.2 [逐帧日志](PROTOCOL.md#zero-check-双轴实机回执)显示 RA、DEC 固件均为 5.07，两个零速请求的独立回执分别耗时 21 ms 和 30 ms。首条版本查询至最后回执共 160 ms。两轴均为 `ack=true`，`motion=UNKNOWN`。这次验收仅覆盖协议回执。没有机械停转或跟踪停止的实测结论。
+
+| 项目 | 本次结果 |
+|---|---|
+| 安全与协议 | 按抓包逐字节检查两轴版本及零速序列。覆盖现场确认缺项、过期或重复提交、并发、预检中断、固件不符、错误轴、错误载荷、缺回显、只有回显、缺 DEC 回复、损坏帧后跟有效帧。首个错误后无后续写入。有两轴回执也显示 UNKNOWN。Inspect 拒绝零速测试。 |
+| Go 与桌面 | Linux 通过 gofmt、go mod verify、go vet、普通和 race 测试。构建 Linux 及 Windows amd64。实跑 Linux 的 Demo 与 Inspect，核对互斥参数、内嵌页面和公共资源。Windows 和 WSL 未运行。 |
+| 浏览器 | 桌面 Chrome 的 20 项 Playwright 测试通过。含桌面模拟屏幕唤醒锁释放与恢复、Android 本地宿主偏好持久化、Inspect 的 359.999957° 显示和原始读数、双语横屏与每次重新确认。Zero Check 以内存流提供[初始界面](zero-ready.png)、[现场确认](zero-confirm.png)和[模拟回执](zero-replies.png)示例。 |
+| Android | 最终打包时 Gradle 启动中断。使用最新 AAR 离线重新完成 3 个构建。Kotlin 测试 Demo 2/2、Inspect 3/3、Zero Check 3/3。三款 APK 的 versionCode 为 9，最低 API 26，沿用 v0.6.1 的调试证书，apksigner 验签通过。检查了不同包名、权限及两种 ABI 的网页资源。对 AAR 的原生库独立移除调试符号后，与每款 APK 对应库逐字节相符。 |
+| 文档与产物 | 补录实机日志后，两版 README 的 25 个不同链接及 15 条命令一致。本地链接均存在。dist/SHA256SUMS 七项、dist/v0.6.1/SHA256SUMS 六项通过。 |
+
+[Retroid 复验](ANDROID.md)包括升级保留设置、超时不熄屏、暂停释放、返回前台、确认框复位及系统分享。这些项目不能从本次通信日志确认。当前只允许静止且跟踪关闭时做手动零速回执测试。任何实际运动或跟踪试验仍须另行授权。
+
+# CG-5 首次 Inspect 双轴只读成功 · 2026-12-28
+
+用户提供 Retroid 上的 AstroController Inspect 诊断日志。设备组合为 CG-5 + SkyPortal，驱动为 celestron-aux。日志中 `source=skyportal`、`scenario=read_once`，没有应用版本字段。
+
+- **通过**。本轮共 4 条允许的只读查询、4 条回显、4 条有效回复。RA 和 DEC 电机控制器均返回 5.07，位置分别为 359.99995708465576° 和 0°。首条请求至最后回复共 106 ms，不含建连时间。详见[逐帧核对](PROTOCOL.md#inspect-双轴回读实录)。
+- **待复验**。取消、断线、后台恢复及再次手动读取。旧版按钮不可用的具体成因仍未在设备上确认。本次只读结果不能证明实机停止、方向或跟踪行为。运动权限保持关闭。
+
+# v0.6.1 启动兼容性 · 2026-12-28
+
+用户报告 Retroid 的 Inspect 显示“实机连接未开放”，所有按钮都不可用。在 Linux 本机运行 v0.6.0 Inspect，用浏览器模拟只读能力并移除 `Element.prototype.replaceChildren` 后复现相同症状。未向任何设备发出请求。恢复该方法后，同一测试显示“仅限 CG-5”且操作可用。该实验确认了一种触发条件，Retroid 上的实际原因仍待实测。
+
+- v0.6.1 在相同模拟条件下能加载设备列表、运行离线测试及进入手动确认窗口。模拟本机会话和配置加载失败后，可重试启动，无自动查询。[正常启动](inspect-ready.png) · [读取确认](inspect-confirm.png) · [Demo 横屏](android-zh.png)
+- Linux 运行 gofmt 检查、go mod verify、go vet、Go 单元测试和竞态检测通过。桌面 Chrome 通过 18 项 Playwright 测试，包括脚本被阻止时仍显示版本号、紧凑横屏图标与版本号可见。
+- Linux 和 Windows amd64 均已构建，Linux 实际启动两个入口并核对内嵌页面。Windows、WSL 未实测。两个 README 的 21 个不同链接和 15 条命令一致。
+- Android 初次构建在 Gradle 阶段中断，用已生成的 AAR 和离线 Gradle 重新完成两款 APK。Kotlin 测试 Debug 2/2、Inspect 3/3。apksigner 验签通过，沿用 v0.6.0 证书，versionCode 8。两个架构上的内嵌 UI 已核对。新版及 dist/v0.6.0/ 备份的 SHA256SUMS 各六项通过。
+- [Retroid 验证](ANDROID.md)已取得一次实机只读日志，屏幕左上角版本号和底部启动信息仍需单独核对。实机运动与停止继续禁用。
+
+# v0.6.0 只读联调版 · 2026-12-28
+
+用户已确认本套转接器的接线、电平和供电，并授权手动读取 CG-5 版本与位置。Android Inspect 已提供该入口。开发机仅使用自建回环端口和内存流，未连接物理地址。**AstroController 实机回读待验收，实机运动与停止均未开放。**
+
+| 项目 | 已完成的验证 |
+|---|---|
+| Go | Linux 上通过 gofmt 检查、go mod verify、go vet ./...、go test -count=1 ./...、go test -race -count=1 ./...。 |
+| 只读驱动 | 以[实录](PROTOCOL.md#2026-12-28-skyportal-实录)校对三个请求、回显和回复。内存流另测合成 DEC 版本、超时、无回显、错误轴、校验错误、旧回复和中断。DEC 版本缺失时双轴角度仍保留。 |
+| 服务与 Demo | 验证未确认、跨型号、地址及原始命令注入、并发和过期请求被拒，取消后无迟到结果。详细日志默认关闭。注入时钟验证单轴确认缺失后停止、撤权和明确恢复。 |
+| UI | npm ci --offline 与 npm run test:e2e 成功，桌面 Chrome 共 16/16。通过本机模拟 API 检查[实机确认窗口](inspect-confirm.png)、取消、重复读取需再次确认、Wi-Fi 错误、部分读数和双语横屏。另测[中文离线](inspect-zh.png)和[英文故障](inspect-en.png)。 |
+| 桌面 | make build-linux build-windows 成功。实际运行 Linux amd64 的 --real 和 --demo，验证无入口、双入口及 --real 搭配 --sim-port 均被拒绝，内嵌 Web 资源与源文件一致。Windows amd64 仅交叉编译。 |
+| Android | make build-android 成功。Kotlin 单元测试 Debug 2/2，Inspect 3/3，含同一套输入测试和 Wi-Fi 网段筛选。两款 APK 均为 versionCode 7，最低 API 26，支持 arm64-v8a 和 x86_64。apksigner 验签通过，与各自 v0.5.0 调试证书一致。aapt 核对包名与权限，仅 Inspect 增加 ACCESS_NETWORK_STATE。两架构内嵌主页面和 JS 均与源码一致。 |
+| 文档与产物 | 两个 README 的导航、版本、包名、型号、20 个不同链接及 15 条命令一致，本地链接目标存在。dist/SHA256SUMS 与 dist/v0.5.0/SHA256SUMS 各六项通过。 |
+
+尚未运行 Windows、WSL 或 Android 真机。开发机未安装 platform-tools，没有用 ADB 安装。请在 Retroid Pocket 3 按[首次只读验证](ANDROID.md#retroid-pocket-3-首次实机只读验证)核对 Wi-Fi 路由、四条查询及日志。WebView、后台恢复、分享、实体按键和升级保留设置均需设备验证。启用任何真实运动前还需独立的协议证据、安全评审与用户授权。
+
+# CG-5 官方 App 连通记录 · 2026-12-28
+
+用户报告 Retroid Pocket 3 加入 SkyPortal 热点后，Celestron 官方 SkyPortal App 成功连接 CG-5。使用自制电阻转接器，未接 NexStar+ 手柄。
+
+| 项目 | 用户报告 |
+|---|---|
+| SSID | Celestron-57 |
+| Retroid 地址 | `1.2.3.5/28` |
+| 网关 | `1.2.3.4` |
+| 子网掩码 | `255.255.255.240` |
+
+已离线分析用户提供的 PCAPdroid 抓包，确认 AUX 会话使用 `1.2.3.4:2000/TCP`。抓包显示 RA 返回版本 5.07，RA 和 DEC 都返回了 3 字节轴位置。该会话没有 DEC 版本查询。逐项证据见[协议记录](PROTOCOL.md#2026-12-28-skyportal-实录)。用户后续报告已核实转接器电气条件。AstroController 后续两轴回读结果见本页首次只读记录。
+
 # v0.5.0 离线验收 · 2026-12-18
 
 **CG-5 和 HEQ5 均为 BLOCKED_ON_HARDWARE。** 用户确认设备尚未验证或暂不可用。测试仅连接本机自建的回环端口，未访问用户填写的设备端点。以下结果不代表官方设备兼容性或运动安全验证。

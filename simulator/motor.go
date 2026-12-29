@@ -21,8 +21,9 @@ func (m *Motor) Position(now time.Time) mount.Position {
 	seconds := now.Sub(m.at).Seconds()
 	return mount.Position{RA: wrap(m.Initial.RA + m.ra*seconds/3600), DEC: wrap(m.Initial.DEC + m.dec*seconds/3600)}
 }
-func (m *Motor) SetRates(now time.Time, ra, dec float64) {
+func (m *Motor) SetRates(now time.Time, ra, dec float64) mount.Confirmation {
 	m.Initial = m.Position(now)
 	m.at = now
 	m.ra, m.dec = ra, dec
+	return mount.Confirmation{RA: true, DEC: true}
 }

@@ -10,6 +10,7 @@ import (
 )
 
 type Preferences struct {
+	KeepScreenOn         bool   `json:"keepScreenOn"`
 	CalibrationPPM       int    `json:"calibrationPPM"`
 	ManualDuringTracking bool   `json:"manualDuringTracking"`
 	Schema               int    `json:"schemaVersion"`

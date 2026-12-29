@@ -15,8 +15,11 @@ test('Inspect Android lifecycle, profiles, faults, language, cancellation and co
   await expect(page.locator('html')).toHaveAttribute('data-ready','true')
  }
  try{
+  await page.addInitScript(()=>{delete Element.prototype.replaceChildren})
   await page.setViewportSize({width:720,height:360})
   await open()
+  await expect(by('version')).toHaveText('v'+require('../package.json').version)
+  await expect(by('scope')).toHaveText('仅支持离线测试')
   await expect(by('connect')).toBeDisabled()
   await expect(by('network')).toHaveText('TCP')
   await expect(page.locator('#track,#stop,.pad')).toHaveCount(0)
@@ -26,6 +29,8 @@ test('Inspect Android lifecycle, profiles, faults, language, cancellation and co
   await expect(by('link')).toHaveText('两轴响应')
   await expect(by('ra')).toContainText('90.0000°')
   await expect(by('dec')).toContainText('5.07')
+  await by('keepScreenOn').tap()
+  await expect(by('keepScreenOn')).toHaveAttribute('aria-pressed','true')
   await page.screenshot({path:'test-results/inspect-zh.png'})
   await by('device').selectOption('1')
   await expect(by('report')).toBeDisabled()
@@ -62,6 +67,7 @@ test('Inspect Android lifecycle, profiles, faults, language, cancellation and co
   for (const [width,height] of [[600,300],[640,320],[720,360],[800,400],[1334,750]]){
    await page.setViewportSize({width,height})
    await expect.soft(by('connect')).toBeInViewport({ratio:1})
+   await expect(by('version')).toBeInViewport({ratio:1})
    expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
   }
   await by('scenario').selectOption('ra_invalid')
@@ -72,6 +78,9 @@ test('Inspect Android lifecycle, profiles, faults, language, cancellation and co
   await lines.next()
   await open()
   await expect(by('link')).toHaveText('Not tested')
+  await expect(by('keepScreenOn')).toHaveAttribute('aria-pressed','true')
+  await by('keepScreenOn').tap()
+  await expect(by('keepScreenOn')).toHaveAttribute('aria-pressed','false')
   await expect(by('connect')).toBeDisabled()
   await by('device').selectOption('2')
   await by('manage').tap()
@@ -85,6 +94,7 @@ test('Inspect Android lifecycle, profiles, faults, language, cancellation and co
 
 test('desktop Inspect exports only anonymous loopback results',async({page})=>{
   await page.goto('http://127.0.0.1:18766')
+  await expect(page.locator('#scope')).toHaveText('桌面版仅支持离线测试')
   await page.locator('#scan').click()
   await page.locator('#report').click()
   const pending=page.waitForEvent('download')
@@ -103,4 +113,111 @@ test('desktop Inspect exports only anonymous loopback results',async({page})=>{
   await expect(page.locator('#age')).toHaveText('数据已过期')
   await expect(page.locator('#ra strong')).toHaveText('—')
   await expect(page.locator('#dec strong')).toHaveText('—')
+})
+
+test('Android Inspect confirmation and single read with simulated replies',async({page})=>{
+ const by=id=>page.locator('#'+id)
+ const sent=[]
+ // Intercept only local Inspect API requests. The test process has no dialer.
+ await page.route('**/api/v1/capabilities',async route=>{
+  const res=await route.fetch()
+  const cap=await res.json()
+  await route.fulfill({json:{...cap,hardware:true}})
+ })
+ await page.route('**/api/v1/connect',async route=>{
+  const request=route.request().postDataJSON()
+  sent.push(request)
+  if(sent.length===2) return route.fulfill({status:409,json:{error:'wifi_required'}})
+  const axis={sampledAt:Date.now(),elapsedMs:15}
+  await route.fulfill({json:{generation:2,report:{
+   source:'skyportal',model:'cg5',adapter:'skyportal',scenario:'read_once',
+   ra:{...axis,version:'5.07',degrees:0xfffffe*360/(1<<24)},
+   dec:{...axis,versionError:'timeout',degrees:0xfff9ac*360/(1<<24)}
+  }}})
+ })
+ await page.addInitScript(()=>{delete Element.prototype.replaceChildren})
+ await page.setViewportSize({width:720,height:360})
+ await page.goto('http://127.0.0.1:18766')
+ await expect(by('version')).toHaveText('v'+require('../package.json').version)
+ await expect(by('connect')).toBeEnabled()
+ await expect(by('scope')).toHaveText('仅限 CG-5')
+ await page.screenshot({path:'test-results/inspect-ready.png'})
+ await by('device').selectOption('1')
+ await expect(by('connect')).toBeDisabled()
+ await by('device').selectOption('0')
+ await by('connect').tap()
+ await expect(by('readOnce')).toBeDisabled()
+ await expect(by('verify')).toContainText('1.2.3.4:2000')
+ await page.screenshot({path:'test-results/inspect-confirm.png'})
+ await by('checked').check()
+ await page.locator('#verify [data-close]').tap()
+ await by('connect').tap()
+ await expect(by('checked')).not.toBeChecked()
+ expect(sent).toEqual([])
+ await by('checked').check()
+ await by('readOnce').tap()
+ await expect(by('source')).toHaveText('实机轴位置')
+ await expect(by('link')).toHaveText('部分响应')
+ await expect(by('ra')).toContainText('5.07')
+ await expect(by('ra')).toContainText('359.999957°')
+ await by('report').tap()
+ expect(JSON.parse(await by('log').textContent()).ra.degrees).toBe(359.99995708465576)
+ await page.locator('#logView [data-close]').tap()
+ await expect(by('dec')).toContainText('超时')
+ await expect(by('dec').locator('strong')).toContainText('359.')
+ await by('lang').tap()
+ await expect(by('source')).toHaveText('Mount axis angles')
+ for (const [width,height] of [[600,300],[720,360],[1334,750]]){
+  await page.setViewportSize({width,height})
+  await expect.soft(by('connect')).toBeInViewport({ratio:1})
+  expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+ }
+ expect(sent).toEqual([{model:'cg5',adapter:'skyportal',generation:1,scenario:'',trace:false,confirm:true}])
+ await by('connect').tap()
+ await by('checked').check()
+ await by('readOnce').tap()
+ await expect(by('notice')).toContainText('SkyPortal Wi-Fi')
+ await expect(by('source')).toHaveText('Mount axis angles')
+ await expect(by('link')).toHaveText('No valid replies')
+ await expect(by('ra').locator('strong')).toHaveText('—')
+ expect(sent).toHaveLength(2)
+ await by('lang').tap()
+})
+
+test('Inspect reports startup failures and retries locally without a device request',async({page})=>{
+ const by=id=>page.locator('#'+id)
+ const version='v'+require('../package.json').version
+ const scans=[]
+ page.on('request',req=>{
+  if(/\/(connect|sample)$/.test(req.url()))scans.push(req.url())
+ })
+ let attempts=0
+ await page.route('**/api/v1/session',route=>{
+  if(++attempts===1)return route.fulfill({status:403,body:'Forbidden'})
+  return route.continue()
+ })
+ await page.route('**/api/v1/config',route=>route.abort(),{times:1})
+ await page.setViewportSize({width:600,height:300})
+ await page.goto('http://127.0.0.1:18766')
+ await expect(by('version')).toHaveText(version)
+ await expect(by('scope')).toHaveText('本机会话创建失败')
+ await expect(by('retry')).toBeInViewport({ratio:1})
+ await expect(by('scan')).toBeDisabled()
+ await by('retry').tap()
+ await expect(by('scope')).toHaveText('无法加载设备设置')
+ await expect(by('connect')).toBeDisabled()
+ await by('retry').tap()
+ await expect(by('scan')).toBeEnabled()
+ await expect(by('retry')).toBeHidden()
+ await expect(by('scope')).toHaveText('桌面版仅支持离线测试')
+ expect(scans).toHaveLength(0)
+})
+
+test('Both headers show the server version even with scripts blocked',async({page})=>{
+ await page.route('**/*.js',route=>route.abort())
+ for(const port of [18765,18766]){
+  await page.goto('http://127.0.0.1:'+port)
+  await expect(page.locator('header #version')).toHaveText('v'+require('../package.json').version)
+  await expect(page.locator('header #version')).toBeVisible()
+ }
 })

@@ -1,6 +1,27 @@
-# Android 技术验证 · v0.5.0
+# Android 技术验证 · v0.6.2
 
-调试签名版本包括 Demo 和 Inspect，可并存。原生手柄输入仅控制 Demo 模拟器。两者均未开放赤道仪通信。
+Demo、Inspect 和 Zero Check 可以并存。Demo 仅模拟。Inspect 支持 CG-5 手动只读查询。仅 Zero Check 提供经单独授权的固定手动零速回执测试。三者均无实机急停能力。
+
+## 核对屏幕常亮
+
+不接入赤道仪也可以测试。在顶栏开启“屏幕常亮”，等待超过系统自动熄屏时间，前台屏幕应继续点亮。切到主屏幕后应按系统设置熄屏。再次打开应用应保留开关状态，不恢复设备连接或上次测试。关闭开关，验证前台恢复系统熄屏策略。三个包分别保存此偏好，首次安装和旧版升级均默认关闭。
+
+Android 使用前台 WebView 的 [keepScreenOn](https://developer.android.com/develop/background-work/background-tasks/awake/screen-on)，暂停时主动释放，不申请 WAKE_LOCK 权限。桌面端使用浏览器的 [Screen Wake Lock API](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API)，不支持时禁用开关。系统拒绝或中断时会有提示。
+
+## 安装 Zero Check
+
+仅在需要做这次现场回执验证时安装。也可将 `dist/AstroController-stopcheck-debug.apk` 拷贝到 Retroid 后手动打开。使用 ADB 时可执行以下命令。
+
+```bash
+adb install -r dist/AstroController-stopcheck-debug.apk
+adb shell am start -n org.astrocontroller.demo.stopcheck/org.astrocontroller.demo.MainActivity
+```
+
+1. 只使用已核实的这套 CG-5、转接器和 SkyPortal。请再次确认镜筒与配重都已卸下，两轴无碰撞和缠线风险。**设备应静止、跟踪关闭，现场人员能立即物理断电。** 不能确认时不要测试。退出其他控制软件，确认连接 `Celestron-57`。网络与版本检查无法验证设备身份。
+2. 选择 AstroController Zero Check，核对左上角 v0.6.2 和 [ZERO CHECK 标志](zero-ready.png)。打开“记录本轮报文”，点“准备测试”。可先点取消，确认没有发出请求。再次打开后，四项应全部未勾选。
+3. 每一项均满足时，在[现场确认窗口](zero-confirm.png)重新逐项勾选，点一次“确认发送一次”。先读两轴 MC 版本，均为 5.07 才向 RA 发手动零速，获得有效回执后才向 DEC 发一次。只发送[规定的帧](PROTOCOL.md#双轴手动零速回执证据)。出现异常运动立即物理断电，不等待软件结果。
+4. 记录两轴的版本和回执。“回执未确认”表示无法确定结果。“未发送零速”表示该轴没有进入零速写入步骤。本轮失败即结束，不补发。即便显示[已收到两轴回执的模拟示例](zero-replies.png)中的结果，运动也始终为未知。**不能据此启动运动，也不能用本测试停止跟踪。**
+5. 离开前点“诊断日志 → 分享日志”保存 JSON。检查 `appVersion`、`scenario=manual_zero_ack`、`motion=UNKNOWN` 和两轴 `ack`、`status`。开启帧记录且成功时共 4 组 tx、echo、rx。打开分享面板可能暂停应用，返回后旧结果会清空。不要为获取遗漏的日志自动重复发送。
 
 ## 安装 Inspect
 
@@ -9,9 +30,22 @@ adb install -r dist/AstroController-inspect-debug.apk
 adb shell am start -n org.astrocontroller.demo.inspect/org.astrocontroller.demo.MainActivity
 ```
 
-- 安装后选择 AstroController Inspect。检查“实机 · 只读”和“实机连接未开放”提示。保持 Wi-Fi 断开即可测试。
+- 安装后选择 AstroController Inspect。左上角应显示 AstroController v0.6.2。用内置 CG-5 档案检查“实机 · 只读”和“仅限 CG-5”提示。参见[启动界面示例](inspect-ready.png)。保持 Wi-Fi 断开即可运行离线测试。
+- 若所有操作均不可用，检查底部提示。“本机会话创建失败”或“本机通信连接失败”指向应用内的本地服务。“无法加载设备设置”或“设备列表加载失败”发生在读取配置或生成下拉列表时。点击“重试启动”仅重建本机会话，绝不会重发上次实机查询。若仍失败，记录左上角版本号与底部提示。
+- v0.6.0 在缺少 `Element.replaceChildren` 的浏览器环境中会卡在设备列表初始化，界面保留“实机连接未开放”的初始提示。v0.6.1 使用下拉框原生选项接口，启动中和失败时分别给出明确提示。
 - 分别选择 CG-5、HEQ5，运行正常和两个故障样例。保存自定义设备名称、IP 与端口，切到后台再返回，档案应存在，测试结果应清空。确认实体 A、B、L2 和方向键均不能发出运动指令。
 - 勾选报文记录，测试后进入诊断日志。点击“分享日志”应出现系统选择器，取消即可。请勿向他人分享敏感数据。打开系统选择器可能使应用暂停并清除当次结果。
+
+## Retroid Pocket 3 首次实机只读验证
+
+本步骤仅适用于用户已核实并授权的 CG-5、自制电阻转接器和原装 SkyPortal 直连组合。开发机没有访问真实地址。请单独记录本次结果，官方 App 的连通记录不能代替 Inspect 的验收。
+
+1. 退出官方 SkyPortal App 及其他连接赤道仪的软件。确认 Retroid 加入自己的 `Celestron-57` 热点，如提示无互联网则保留该连接。上次 Retroid 地址为 `1.2.3.5/28`，网关为 `1.2.3.4`。不需要开启定位或授予 SSID 读取权限，请自行确认热点身份。
+2. 打开 Inspect，选择内置 CG-5 Advanced GT。勾选“记录本次查询报文”。先点“读取实机”，在[确认窗口](inspect-confirm.png)中按取消，确认没有自动查询。HEQ5 和自定义档案的该按钮应禁用。
+3. 再次点“读取实机”，确认固定目标为 `1.2.3.4:2000/TCP`，勾选已连接热点并退出其他控制软件，然后点“确认读取一次”。请区分“实机轴位置”和“模拟回读”。实际角度可能与上次抓包不同，不能用来判断是否已停止。无需移动任何轴。
+4. 记录 RA、DEC 各自的 MC 版本、角度和耗时。本套设备的[首次 Inspect 日志](PROTOCOL.md#inspect-双轴回读实录)中两轴均返回 5.07。每次都以新收到的回复为准。若 DEC 版本超时，前面三个成功值仍应可见。首次失败即结束本轮。不要根据读数推断运动权限。
+5. 点击“诊断日志”，确认 `source` 为 `skyportal`、`scenario` 为 `read_once`。对照[查询顺序](PROTOCOL.md#v06-实机只读允许列表)，正常只有四条 tx。检查回显和 rx。先用“分享日志”保存 JSON，再离开应用。未启用报文记录时仍可导出读数。
+6. 如果“未找到匹配的 SkyPortal Wi-Fi”，检查 Wi-Fi 地址、前缀和网关。如果“连接失败”，请确认其他 App 已退出并核对模块连接。查询过程中可点“取消”，或切至后台。恢复后不应重连，任何再次读取均要重新确认。
 
 以下手柄、校准与运动复验适用于 Demo。
 
@@ -28,7 +62,7 @@ adb shell am start -n org.astrocontroller.demo/.MainActivity
 
 3. 应显示 DEMO、未连接、已停止。测试连接、授权、触控释放、诊断、语言及主题保存。检查下方原生事件诊断，记录按键索引和轴值。
 4. 在跟踪中回到主屏幕，再进入应用。应重新显示断开和停止。对手动运动与屏幕关闭重复测试。界面关闭期间不能依赖浏览器发送事件。
-5. 不连接赤道仪。APK 没有 SkyPortal 客户端。不要将演练结果当成真实设备的断线或停机证据。
+5. 不连接赤道仪。Demo 不提供 SkyPortal 入口。不要将演练结果当成真实设备的断线或停机证据。
 
 ## v0.4 升级检查
 
@@ -49,11 +83,11 @@ adb shell am start -n org.astrocontroller.demo/.MainActivity
 
 ## 实现
 
-Kotlin Activity 在 onResume 按构建类型调用 Bridge.start 或 Bridge.startReadOnly。Inspect 不注册手柄控制通道，仅允许用户主动点击本地分享链接时将当前日志交给系统分享面板。进程内服务仅监听 127.0.0.1 的动态端口。每次启动使用新的随机密钥，URL 片段进入页面后即清除，创建接口会话时通过请求头提供密钥。WebView 仅加载该本地来源，阻止导航并关闭文件和内容访问，不注册 JavaScript 接口。网络安全配置只为 127.0.0.1 开放明文 HTTP。INTERNET 权限用于回环 socket。偏好文件位于应用私有目录。
+Kotlin Activity 在 onResume 按构建类型调用 Bridge.startDemo、Bridge.startInspect 或 Bridge.startZeroCheck。Inspect 和 Zero Check 不注册手柄控制通道，仅允许用户主动点击本地分享链接时将当前日志交给系统分享面板。进程内服务仅监听 127.0.0.1 的动态端口。每次启动使用新的随机密钥，URL 片段进入页面后即清除，创建接口会话时通过请求头提供密钥。WebView 仅加载该本地来源，阻止导航并关闭文件和内容访问，不注册 JavaScript 接口。网络安全配置只为 127.0.0.1 开放明文 HTTP。三个 APK 均使用 INTERNET 权限。Inspect 和 Zero Check 额外申请 ACCESS_NETWORK_STATE，按 Wi-Fi、非 VPN、直连 IPv4 地址和默认网关筛选唯一网络。Kotlin 用 Network.bindSocket 将 Go 的未连接 TCP 套接字绑定到该网络。匹配或绑定失败即退出，不尝试默认路由。偏好文件位于应用私有目录。
 
-Activity 通过 dispatchKeyEvent 和 dispatchGenericMotionEvent 接收按键、HAT、摇杆和模拟扳机。合并按键与轴的重复方向，按住时每 90 ms 发送一次数值快照。WebView 只使用原生手柄通道，桌面保留 Gamepad API。Android 设备共用一份逻辑手柄配置，建议一次只操作一套手柄。快照超过 300 ms 或活动期间 350 ms 没有更新时撤销输入，需回中后再按。按键取消、拔出与焦点丢失均清空状态。
+Demo 的 Activity 通过 dispatchKeyEvent 和 dispatchGenericMotionEvent 接收按键、HAT、摇杆和模拟扳机。合并按键与轴的重复方向，按住时每 90 ms 发送一次数值快照。WebView 只使用原生手柄通道，桌面保留 Gamepad API。Android 设备共用一份逻辑手柄配置，建议一次只操作一套手柄。快照超过 300 ms 或活动期间 350 ms 没有更新时撤销输入，需回中后再按。按键取消、拔出与焦点丢失均清空状态。
 
-onPause 调用 Bridge.stop，先撤销 Go 会话并取消控制，再关闭服务和 WebView。恢复时创建新模拟器，轴位归零，Demo 恢复语言、主题、映射、手动移动偏好及校准量。Inspect 只恢复界面偏好和档案。没有后台运行、唤醒锁或自动恢复运动。
+onPause 调用 Bridge.stop，先撤销 Go 会话并取消控制，再关闭服务和 WebView。恢复时创建新模拟器，轴位归零，Demo 恢复语言、主题、映射、手动移动偏好及校准量。Inspect 只恢复界面偏好和档案。Zero Check 只恢复界面偏好。暂停时释放屏幕常亮，没有后台运行或自动恢复运动。
 
 ## 构建
 
@@ -64,7 +98,7 @@ sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "plat
 make build-android
 ```
 
-使用 Gradle wrapper 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.21，Go Mobile 版本锁定在 go.mod。脚本生成 dist/astrocontroller.aar、dist/astrocontroller-sources.jar 和两款调试 APK，并分别调用 apksigner verify。Windows 对应命令为 `.\scripts\build.ps1 build-android`。签名为本地自动生成的调试密钥，不提供发行签名或生产包。更新安装需同一签名。不要提交密钥、SDK 或缓存。
+使用 Gradle wrapper 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 2.1.21，Go Mobile 版本锁定在 go.mod。脚本生成 dist/astrocontroller.aar、dist/astrocontroller-sources.jar 和三款调试 APK，并分别调用 apksigner verify。Windows 对应命令为 `.\scripts\build.ps1 build-android`。签名为本地自动生成的调试密钥，不提供发行签名或生产包。更新安装需同一签名。不要提交密钥、SDK 或缓存。
 
 ## 验证范围
 

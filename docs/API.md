@@ -59,22 +59,50 @@ POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationP
 
 跟踪分量 rate = 带半球符号的标称速率 × (1 + calibrationPPM / 1000000)。custom 的原倍率及修正后倍率都须在 [0.1, 2] 内。越界返回 invalid_multiplier 或 calibrated_range。手动速度在校准后叠加。界面使用未修正的测量值估算 ppm，公式为 round((标称速率绝对值 × 分钟数 / 60 / 累计转角度数 − 1) × 1000000)。
 
-## v0.5 Inspect 专用接口
+## v0.6 Inspect 专用接口
 
-启动参数为 `--real`，Android 使用 Inspect 独立安装包。共用会话握手及来源检查，握手后 WebSocket 只用于维护会话，收到应用消息统一返回 read_only。任何设备收发都限于自动创建的回环样例。以下路径相对 /api/v1。
+启动参数为 `--real`，Android 使用 Inspect 独立安装包。共用会话握手及来源检查，握手后 WebSocket 只用于维护会话，收到应用消息统一返回 read_only。桌面版只运行回环样例，Android Inspect 另有固定目标的手动只读查询。以下路径相对 /api/v1。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | capabilities | readOnly 为 true，hardware 和 motion 为 false。返回兼容组合及 BLOCKED_ON_HARDWARE 原因。 |
-| GET | status | connection 固定 DISCONNECTED，motion 固定 UNKNOWN。generation、busy、report 只描述当前会话的离线查询。 |
+| GET | capabilities | readOnly 为 true，motion 为 false。hardware 只在注入固定连接能力的 Android Inspect 为 true，表示支持手动查询。桌面返回 BLOCKED_ON_HARDWARE。 |
+| GET | status | connection 固定 DISCONNECTED，motion 固定 UNKNOWN。generation、busy、report 描述本次会话的查询。source 根据报告为 loopback、skyportal，无报告时为 offline。 |
 | GET / POST | config | 获取独立档案及偏好。POST 仅更新 language、theme。 |
 | POST | device / forget | 保存或删除设备档案。字段为 name、model、adapter、ip、port。名称、型号和适配器共同标识实例。IP 可留空，端口范围 1–65535。 |
 | POST | sample | 发送下方 JSON 运行本机样例。不接受 IP、端口、原始报文或运动参数。 |
-| POST | disconnect | 取消当前离线查询、清空结果、递增 generation。 |
-| POST | connect | 固定返回 409 BLOCKED_ON_HARDWARE。其他控制写入返回 403 read_only。 |
+| POST | disconnect | 取消当前查询、清空结果、递增 generation。 |
+| POST | connect | 桌面返回 409 BLOCKED_ON_HARDWARE。Android Inspect 按下述条件执行一次读取。其他控制写入返回 403 read_only。 |
 
 ```json
 {"generation":1,"model":"cg5","adapter":"skyportal","scenario":"","trace":false}
 ```
 
-另一个有效组合为 heq5 和 synscan。scenario 可为空、dec_timeout、ra_invalid。generation 取最新状态中的值，重复或过期请求返回 409 stale。每轴顺序查询版本与位置，共用 600 ms 超时。report 包含轴的 version、degrees、elapsedMs、sampledAt（Unix 毫秒）和可选 error。缺失的数值不表示零。界面 30 秒后隐藏旧读数，历史日志保留原时间。trace 为 true 时附加最多 48 条本次离线收发记录，每条最多 64 字节。报告不包含实例名称、网络地址或令牌。
+对于 sample，另一个有效组合为 heq5 和 synscan。scenario 可为空、dec_timeout、ra_invalid。generation 取最新状态中的值，重复或过期请求返回 409 stale。每轴顺序查询版本与位置，共用 600 ms 超时。report 包含轴的 version、degrees、elapsedMs、sampledAt（Unix 毫秒）和可选 error。缺失的数值不表示零。界面 30 秒后隐藏旧读数，历史日志保留原时间。trace 为 true 时附加最多 48 条本次离线收发记录，每条最多 64 字节。报告不包含实例名称、网络地址或令牌。
+
+### Android Inspect 单次读取
+
+用户核对网络和设备并勾选确认后，向 connect 提交当前 generation，示例如下。
+
+```json
+{"generation":1,"model":"cg5","adapter":"skyportal","confirm":true,"trace":false}
+```
+
+只允许 cg5、skyportal、空 scenario 和 confirm 为 true 的组合。不接受地址、端口或自定义帧。仅允许一个实机查询在途。取消或完成后旧代次失效。Wi-Fi 检查或绑定失败返回 409 wifi_required，TCP 连接失败返回 502 connect_failed，不自动重试。
+
+成功建立连接后，report.source 为 skyportal，scenario 为 read_once。各轴的 error 对应位置，versionError 对应固件。两者缺失表示相应查询成功，skipped 表示前一步失败后未尝试。sampledAt 是该轴首个有效读数的时间，若无有效值则为 0。elapsedMs 是该轴实际查询总耗时。即使未取得全部数据，仍会返回本轮已获得的读数。详细日志的 tx、echo 和 rx 各对应一个允许的完整帧。顺序及超时见[只读允许列表](PROTOCOL.md#v06-实机只读允许列表)。
+
+### Demo 逐轴回执
+
+模拟状态 confirmed.ra 和 confirmed.dec 分别表示最近一次速率目标的回执。开始操作前均为 false。跟踪时 RA 确认的目标可能非零。simulate 新增 lost-ra-ack、lost-dec-ack。任一停止回执缺失都会进入 FAULT / UNKNOWN。再次明确执行 stop 并得到两轴回执后返回 READ_ONLY，不自动恢复跟踪。
+
+## v0.6.2 屏幕常亮
+
+三个入口均在 GET config 中返回 `keepScreenOn`，缺省关闭。经会话认证的 POST screen 只接受 `{"enabled":true}` 或 `{"enabled":false}`。保存后返回相同对象。POST config 更新主题、语言时保留此项。配置保存失败返回 500 save_failed，不改变窗口设置。该路径不访问驱动。
+
+## Android Zero Check
+
+仅独立测试包启用。Android 宿主每次启动使用新的本地会话密钥。GET capabilities 返回 `zeroCheck=true`、`readOnly=false`、`motion=false`，不提供可控运动。GET status 中 `motion` 恒为 `UNKNOWN`。WebSocket 只用于会话与首次状态，不接收控制指令。除 config、screen 和 disconnect 之外仅接受 POST zero-check。Inspect 和 Demo 无此操作。
+
+每轮四项现场确认分别对应 `safeSetup`、`powerReady`、`exclusive` 和 `confirmZeroOnly`。均须为 true。点击发送时附带当前 `generation`、`sentAt`（Unix 毫秒，不得超前或早于当前时间 5 秒以上）和可选 `trace`。不能传入设备、速率、地址或命令。并发或代次过期返回 409 stale。进入检查即消耗本轮代次。确认无效返回 403 consent_required，Wi-Fi 筛选失败返回 409 wifi_required。其他连接错误返回 502 incomplete。失败不会自动重试。
+
+连接建立后的逐步结果使用 `report.scenario=manual_zero_ack`、`source=skyportal`、`appVersion`、`at`、`motion=UNKNOWN` 和可选 `trace`。`ra` 和 `dec` 分别含可选固件版本、布尔 `ack` 及 `status`。`skipped` 表示未发手动零速，`version_failed` 表示版本读取失败，`mismatch` 表示版本不符，`unconfirmed` 表示未能确认回执，`ack` 表示收到指定回复。HTTP 200 也可能只有部分结果。见[允许的序列](PROTOCOL.md#双轴手动零速回执证据)。断开使本轮失效，丢弃迟到结果。

@@ -14,9 +14,17 @@ type Rates struct {
 	DEC float64 `json:"dec"`
 }
 
+// Confirmation describes which simulated axes acknowledged the last target.
+type Confirmation struct {
+	RA  bool `json:"ra"`
+	DEC bool `json:"dec"`
+}
+
+func (c Confirmation) Both() bool { return c.RA && c.DEC }
+
 type Controller interface {
 	Rates() Rates
 	Position(time.Time) Position
-	SetRates(at time.Time, ra, dec float64)
+	SetRates(at time.Time, ra, dec float64) Confirmation
 	Versions() [2]string
 }

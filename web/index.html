@@ -7,14 +7,16 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <script type="module" src="/app.js"></script>
+<link rel="stylesheet" href="/screen.css">
 </head>
 <body>
 <main>
 <header>
  <img class="brand" src="/icon.svg" alt="">
- <h1>AstroController</h1><strong class="demo">DEMO</strong>
+ <h1>AstroController <span id="version">v{{version}}</span></h1><strong class="demo">DEMO</strong>
  <span class="grow"></span>
  <button id="diagnose" data-i="diagnose"></button>
+ <button id="keepScreenOn" type="button" aria-pressed="false" disabled><span class="full"></span><span class="short"></span></button>
  <button disabled id="theme" data-i="day"></button>
  <button disabled id="lang">EN</button>
 </header>
@@ -124,6 +126,8 @@
    <div class="faults">
     <button id="fault" data-i="fault" disabled></button>
     <button data-fault="lost-ack" data-i="lost-ack"></button>
+    <button data-fault="lost-ra-ack" data-i="lost-ra-ack"></button>
+    <button data-fault="lost-dec-ack" data-i="lost-dec-ack"></button>
     <button data-fault="drop-heartbeats" data-i="drop-heartbeats"></button>
     <button data-fault="link-loss" data-i="link-loss"></button>
     <button data-fault="link-loss-running" data-i="link-loss-running"></button>

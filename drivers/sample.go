@@ -48,11 +48,12 @@ func Failure(err error) string {
 }
 
 type AxisResult struct {
-	Version   string   `json:"version,omitempty"`
-	Degrees   *float64 `json:"degrees,omitempty"`
-	Error     string   `json:"error,omitempty"`
-	ElapsedMS float64  `json:"elapsedMs"`
-	SampledAt int64    `json:"sampledAt"`
+	VersionError string   `json:"versionError,omitempty"`
+	Version      string   `json:"version,omitempty"`
+	Degrees      *float64 `json:"degrees,omitempty"`
+	Error        string   `json:"error,omitempty"`
+	ElapsedMS    float64  `json:"elapsedMs"`
+	SampledAt    int64    `json:"sampledAt"`
 }
 
 func ReadAxis(ctx context.Context, reader mount.Reader, axis mount.Axis) AxisResult {

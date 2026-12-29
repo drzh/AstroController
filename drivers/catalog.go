@@ -1,5 +1,5 @@
 // Package drivers registers supported model/adapter combinations.
-// The 0.5 catalog contains offline readers only.
+// Catalog entries provide offline readers. Hardware access is a separate capability.
 package drivers
 
 import (

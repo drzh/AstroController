@@ -7,13 +7,15 @@
 <link rel="stylesheet" href="/inspect.css">
 <link rel="icon" href="/icon.svg">
 <script type="module" src="/inspect.js"></script>
+<link rel="stylesheet" href="/screen.css">
 </head>
 <body>
 <main>
 <header>
- <img src="/icon.svg" alt=""><h1>AstroController</h1>
+ <img src="/icon.svg" alt=""><h1>AstroController <span id="version">v{{version}}</span></h1>
  <b class="tag" data-t="title"></b>
  <span class="grow"></span>
+ <button id="keepScreenOn" type="button" aria-pressed="false" disabled><span class="full"></span><span class="short"></span></button>
  <button id="theme" disabled></button><button id="lang" disabled>EN</button>
 </header>
 <div class="panels">
@@ -29,8 +31,8 @@
  <button class="primary" id="scan" disabled data-t="run"></button>
 </section>
 <section>
- <div class="bar"><h2 data-t="results"></h2><small id="age"></small></div>
- <div class="spec"><span data-t="link"></span><b id="link" data-t="idle"></b></div>
+ <div class="bar"><h2 id="source" data-t="results"></h2><small id="age"></small></div>
+ <div class="spec"><span id="transport" data-t="link"></span><b id="link" data-t="idle"></b></div>
  <label class="trace"><input id="trace" type="checkbox"><span data-t="trace"></span></label>
  <div class="axes">
   <article id="ra"><div class="bar"><b>RA</b><small></small></div><strong>—</strong><div class="spec"><span>MC</span><b>—</b></div></article>
@@ -40,11 +42,22 @@
 </section>
 </div>
 <footer>
- <div><b data-t="blocked"></b><span data-t="warning"></span></div>
+ <div><b id="scope" role="status">正在启动…</b><span id="warning"></span></div>
+ <button id="retry" class="primary" hidden data-t="retry"></button>
  <button id="connect" disabled data-t="connect"></button>
 </footer>
 <p id="notice" role="status"></p>
 </main>
+<dialog id="verify" aria-labelledby="verifyTitle">
+ <h2 id="verifyTitle" data-t="verifyTitle"></h2>
+ <p>CG-5 · SkyPortal WiFi · TCP 1.2.3.4:2000</p>
+ <p data-t="scopeHelp"></p>
+ <label class="trace"><input id="checked" type="checkbox"><span data-t="verified"></span></label>
+ <div class="bar">
+  <button data-close data-t="cancel" autofocus></button>
+  <button class="primary" id="readOnce" disabled data-t="readOnce"></button>
+ </div>
+</dialog>
 <dialog id="editor" aria-labelledby="profileTitle">
 <form id="profileForm">
  <div class="bar"><h2 id="profileTitle" data-t="profile"></h2><button type="button" data-close data-t="close"></button></div>
@@ -65,7 +78,7 @@
 </dialog>
 <dialog id="logView" aria-labelledby="logTitle">
  <div class="bar"><h2 id="logTitle" data-t="report"></h2><button data-close data-t="close"></button></div>
- <p data-t="redact"></p>
+ <p id="redact" data-t="redact"></p>
  <pre id="log"></pre>
  <a id="export" class="primary" data-t="export"></a>
 </dialog>

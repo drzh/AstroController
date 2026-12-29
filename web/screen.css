@@ -1,0 +1,15 @@
+header #keepScreenOn{display:flex;align-items:center;gap:7px;white-space:nowrap;letter-spacing:0}
+#keepScreenOn .short{display:none}
+#keepScreenOn::before{content:"";box-sizing:border-box;width:1.7em;height:1em;border:1px solid currentColor;border-radius:1em;background:radial-gradient(circle at 29% 50%,currentColor .28em,transparent .31em)}
+#keepScreenOn[aria-pressed=true]{background:var(--selected,var(--active));border-color:currentColor;color:var(--accent,var(--act))}
+#keepScreenOn[aria-pressed=true]::before{background:radial-gradient(circle at 71% 50%,currentColor .28em,transparent .31em)}
+#keepScreenOn:not([data-error=""])::before{content:"!";background:none;line-height:.95em;width:1em}
+@media(max-width:720px){
+ header #keepScreenOn{font-size:12px;gap:4px;padding:4px 6px}
+ :lang(en) #keepScreenOn .full{display:none}
+ :lang(en) #keepScreenOn .short{display:inline}
+}
+@media(min-width:520px) and (max-width:600px){
+ header #keepScreenOn{font-size:11px}
+ header #diagnose{font-size:12px;padding:4px}
+}
