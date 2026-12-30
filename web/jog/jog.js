@@ -1,7 +1,13 @@
+import {openLab,labStop} from './lab-ui.js'
 import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ lab:['模拟','Lab'],offline:['离线模拟 · 无实机连接','Offline simulation · no mount'],
+ simulate:['开始模拟','Start simulation'],seconds:['秒 · 北半球恒星时','s · Northern sidereal'],
+ count24:['位置','Count'],theory:['理论 ″','Target ″'],measured:['实测 ″','Encoder ″'],diff:['误差 ″','Error ″'],
+ avg:['均速 ″/s','Mean ″/s'],rateDiff:['速差 ″/s','Error ″/s'],
+ recheck:['停后 5 秒计数差 · RA / DEC','5 s drift · RA / DEC'],exportLab:['导出模拟日志','Export simulation'],
  sidereal:['恒星短测','Sidereal'],north:['北半球 · 恒星跟踪','Sidereal · North'],
  liveTrack:['实机 · 跟踪','LIVE TEST'],trackLimit:['最长 30 秒','30 s max'],
  trackTitle:['北半球恒星跟踪 · 实机短测','Northern sidereal test · live mount'],
@@ -306,6 +312,7 @@ function paint(){
  const busy=waiting || engaged()
  $('arm').disabled=!online || busy || state.phase==='fault' || observedProblem()
  $('siderealMode').disabled=$('switchMode').disabled=$('arm').disabled
+ $('openLab').disabled=$('arm').disabled
  $('report').disabled=busy
  $('theme').disabled=$('lang').disabled=!online || busy
  if(siderealMode)paintSidereal(phase)
@@ -423,6 +430,7 @@ window.astroInput=(bits,axes,at)=>{
  const prior=physical
  physical=bits||0
  if($('verify').open)$('confirm').disabled=!confirmed() || !!physical
+ if($('lab').open){if(bits==null || bits&2)labStop();return}
  if(bits==null || bits&2){halt();return}
  if(!online || zeroMode)return
  if(siderealMode){
@@ -445,6 +453,7 @@ window.astroInput=(bits,axes,at)=>{
  if(neutral && prior===64 && direction && (bits&64) && !(bits & ~0xf040))begin(direction,'pad',at)
  else {neutral=false;paint()}
 }
+$('openLab').onclick=()=>{if(!physical && !engaged() && !waiting)openLab()}
 $('arm').onclick=()=>{
  $('acceptMotion').checked=false
  $('roundRate').textContent=siderealMode?t('trackLimit'):zeroMode?t('followTime'):t('rate')+' '+selectedRate+' · '+t('limit')

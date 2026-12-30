@@ -1,6 +1,8 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.8
+# AstroController v0.6.9
+
+Open **Lab** for 30, 60, 300, 600 or 1800 seconds of offline encoder data. Compare target and measured travel, mean rate and errors. Export after the 5 s recheck. Live trials remain capped at 30 seconds.
 
 **Android Jog is the only APK needed for this release.** Install the same-signed update over Jog v0.6.7. Use only the verified CG-5, custom AUX adapter and SkyPortal setup. Wireless loss can leave a motor running. Stay next to the power switch. The UI starts in Chinese. Tap **EN** for English.
 

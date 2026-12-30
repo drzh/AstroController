@@ -115,3 +115,9 @@ body.fallback main{pointer-events:none}
  :lang(en) #switchMode,:lang(en) #siderealMode{padding:4px}
  #details td,#details th{padding:.22em .3em}
 }
+#lab[open]{display:grid;gap:.65em;width:min(96vw,880px);max-height:96vh;overflow:auto}
+#labStop{background:#ff514c;color:#250104;flex:1}
+#labState{color:var(--act)}
+#lab td,#lab th{padding:.28em;text-align:right}
+#lab .row:last-of-type{position:sticky;bottom:0;background:var(--sheet)}
+@media(max-width:760px){.status button{padding:.5em}}

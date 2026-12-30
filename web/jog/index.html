@@ -29,7 +29,7 @@
    <div class="row"><b>DEC</b><output id="dec">—</output></div>
   </div>
   <p id="note"></p>
-  <div class="row"><button id="report" disabled data-i="report"></button><button class="primary" id="arm" disabled data-i="arm"></button></div>
+  <div class="row"><button id="openLab" disabled data-i="lab"></button><button id="report" disabled data-i="report"></button><button class="primary" id="arm" disabled data-i="arm"></button></div>
  </section>
  <section class="controls" id="manual">
   <div class="row"><b id="rateLabel"></b><span data-i="limit"></span></div>
@@ -111,5 +111,18 @@
  <p id="reportNote"></p>
  <a href="/share" id="share" data-i="share"></a>
  <details id="raw"><summary data-i="frames"></summary><pre id="log"></pre></details>
+</dialog>
+<dialog id="lab">
+ <div class="row"><h2 data-i="offline"></h2><b id="labState" role="status">—</b><button id="labExit" data-i="close"></button></div>
+ <div class="row">
+  <select id="duration" aria-label="s"><option>30</option><option>60</option><option>300</option><option>600</option><option>1800</option></select>
+  <span data-i="seconds"></span>
+  <button id="labStart" class="primary" data-i="simulate"></button>
+ </div>
+ <table><thead><tr><th></th><th data-i="count24"></th><th data-i="theory"></th><th data-i="measured"></th><th data-i="diff"></th><th data-i="avg"></th><th data-i="rateDiff"></th></tr></thead>
+ <tbody id="labData"></tbody></table>
+ <div class="row"><span data-i="recheck"></span><b id="labDrift">—</b></div>
+ <div class="row"><a href="/share?lab" id="labShare" hidden data-i="exportLab"></a><button id="labStop" data-i="stopTrack"></button></div>
+ <pre hidden id="labLog"></pre>
 </dialog>
 </body></html>

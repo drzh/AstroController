@@ -36,6 +36,14 @@ class JogReportsTest {
         assertEquals("second", reports.resolve(second.name).readText())
     }
 
+    @Test fun longSimulationReport() {
+        val reports = JogReports(cache.root)
+        val log = "x".repeat(100000)
+        val file = reports.save(log, "tracking_lab", start, zone)
+        assertEquals(log, reports.resolve(file.name).readText())
+        assertThrows(IllegalArgumentException::class.java) { reports.save("x".repeat(524289), "tracking_lab", start, zone) }
+    }
+
     @Test fun onlyGeneratedNamesAreReadable() {
         val reports = JogReports(cache.root)
         val file = reports.save("{}", "tracking_zero", start, zone)

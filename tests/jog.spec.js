@@ -449,3 +449,43 @@ test('Northern sidereal test clears rates at the foreground time limit and reche
  await page.screenshot({path:'test-results/jog-sidereal-report.png'})
  expect(errors).toEqual([])
 })
+
+test('offline encoder intervals, wrap, 5 s follow-up and full export',async({page},info)=>{
+ const {by,native,status,errors}=await openJog(page,info)
+ const results=await page.evaluate(async()=>{
+  const {Trial,delta}=await import('/lab.js')
+  const n=2**24
+  if(delta(n-1,1)!==2 || delta(1,n-1)!==-2)throw Error('wrap')
+  for(const bad of [()=>delta(0,n/2),()=>new Trial(31,0)]){
+   let rejected=false
+   try{bad()}catch{rejected=true}
+   if(!rejected)throw Error('range')
+  }
+  return [30,60,300,600,1800].map(seconds=>{
+   const trial=new Trial(seconds,10)
+   trial.tick(10+seconds*1000+4999)
+   if(trial.phase!=='observing')throw Error('early')
+   trial.tick(10+seconds*1000+5000)
+   const {samples,drift,axes,source,phase}=trial.report()
+   return phase==='done' && source==='simulation' && samples.length===seconds+2 &&
+    samples.at(-1)[0]===seconds+5 && drift.every(x=>x===0) && axes[1].mean===0 &&
+    Math.abs(axes[0].error)<0.04 && Math.abs(axes[0].mean-15.041067)<0.002
+  })
+ })
+ expect(results).toEqual(Array(5).fill(true))
+ await by('openLab').tap()
+ await by('duration').selectOption({label:'1800'})
+ await by('labStart').tap()
+ await expect(by('labData')).toContainText('RA')
+ await expect(by('labExit')).toBeDisabled()
+ await native(2)
+ await expect(by('labState')).toContainText('复测')
+ await expect(by('labShare')).toBeVisible({timeout:7000})
+ const download=page.waitForEvent('download')
+ await by('labShare').tap()
+ const report=JSON.parse(require('node:fs').readFileSync(await (await download).path()))
+ expect(report).toMatchObject({scenario:'tracking_lab',seconds:1800,reason:'stop',drift:[0,0],source:'simulation',motion:'UNKNOWN'})
+ await by('labExit').tap()
+ await status('locked')
+ expect(errors).toEqual([])
+})

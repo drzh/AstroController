@@ -11,12 +11,12 @@ import java.util.Locale
 // Share immutable snapshots. A chooser can outlive both the WebView and the session.
 internal class JogReports(cache: File) {
     private val directory = File(cache, "jog-reports")
-    private val allowed = Regex("AstroController_[0-9]{8}_[0-9]{6}_[0-9]{3}_(tracking_zero|jog_once|sidereal_north)(_[0-9]+)?[.]txt")
+    private val allowed = Regex("AstroController_[0-9]{8}_[0-9]{6}_[0-9]{3}_(tracking_zero|jog_once|sidereal_north|tracking_lab)(_[0-9]+)?[.]txt")
     private val format = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS", Locale.ROOT)
 
     fun save(log: String, scenario: String, armedAt: Long, zone: ZoneId = ZoneId.systemDefault()): File {
-        require(scenario in setOf("tracking_zero", "jog_once", "sidereal_north"))
-        require(armedAt > 0 && log.isNotBlank() && log.length <= 16384)
+        require(scenario in setOf("tracking_zero", "jog_once", "sidereal_north", "tracking_lab"))
+        require(armedAt > 0 && log.isNotBlank() && log.length <= (if (scenario == "tracking_lab") 524288 else 16384))
         val timestamp = format.format(Instant.ofEpochMilli(armedAt).atZone(zone))
         val stem = "AstroController_${timestamp}_$scenario"
         require(allowed.matches("$stem.txt"))
