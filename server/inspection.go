@@ -15,6 +15,7 @@ import (
 
 	"astrocontroller/core/mount"
 	"astrocontroller/core/safety"
+	"astrocontroller/core/tracking"
 	"astrocontroller/core/transport"
 	"astrocontroller/drivers"
 	"astrocontroller/web"
@@ -48,16 +49,38 @@ func (d instrument) same(other instrument) bool {
 	return d.Name == other.Name && d.Model == other.Model && d.Adapter == other.Adapter
 }
 
+// labPreferences cannot arm a mount. Only the offline model reads them.
+type labPreferences struct {
+	Mode       string  `json:"mode"`
+	South      bool    `json:"south"`
+	Multiplier float64 `json:"multiplier"`
+	Seconds    int     `json:"seconds"`
+}
+
+func (p labPreferences) valid() bool {
+	switch p.Seconds {
+	case 0, 30, 60, 300, 600, 1800:
+	default:
+		return false
+	}
+	if p.Mode == "off" || p.Multiplier < 0.1 || p.Multiplier > 2 {
+		return false
+	}
+	_, err := tracking.Rate(p.Mode, p.Multiplier, p.South)
+	return err == nil
+}
+
 type deviceFile struct {
-	KeepScreenOn bool         `json:"keepScreenOn"`
-	Schema       int          `json:"schemaVersion"`
-	Language     string       `json:"language"`
-	Theme        string       `json:"theme"`
-	Devices      []instrument `json:"devices"`
+	Lab          *labPreferences `json:"lab,omitempty"`
+	KeepScreenOn bool            `json:"keepScreenOn"`
+	Schema       int             `json:"schemaVersion"`
+	Language     string          `json:"language"`
+	Theme        string          `json:"theme"`
+	Devices      []instrument    `json:"devices"`
 }
 
 func (f deviceFile) valid() bool {
-	if f.Schema != 1 || len(f.Devices) > 32 || (f.Language != "zh" && f.Language != "en") || (f.Theme != "night" && f.Theme != "day") {
+	if (f.Lab != nil && !f.Lab.valid()) || f.Schema != 1 || len(f.Devices) > 32 || (f.Language != "zh" && f.Language != "en") || (f.Theme != "night" && f.Theme != "day") {
 		return false
 	}
 	for i, d := range f.Devices {
@@ -252,11 +275,19 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 		if path == "config" {
 			var ui struct {
 				Language string
+				Lab      *labPreferences
 				Theme    string
 			}
 			if !decode(r, &ui) {
 				fail(w, 400, "invalid_body")
 				return
+			}
+			if ui.Lab != nil {
+				if x.jog == nil || !ui.Lab.valid() {
+					fail(w, 400, "invalid_lab")
+					return
+				}
+				next.Lab = ui.Lab
 			}
 			next.Language, next.Theme = ui.Language, ui.Theme
 		} else {

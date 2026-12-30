@@ -6,22 +6,38 @@ export function delta(a,b){
  if(d===turn/2)throw RangeError('ambiguous half turn')
  return d>turn/2?d-turn:d
 }
+// Three-byte magnitude model only. 1024 is a hypothesis, not CG-5 calibration.
+// There is no encoder for wire frames and this object never reaches a driver.
+export function preview(mode,multiplier,south){
+ if(!Number.isFinite(multiplier) || multiplier<.1 || multiplier>2 || typeof south!=='boolean')
+  throw RangeError('settings')
+ const base={sidereal:15.041067,solar:15,lunar:14.492,custom:15.041067*multiplier}[mode]
+ if(!Number.isFinite(base))throw RangeError('mode')
+ const sign=south?-1:1
+ const code=Math.round(base*1024)
+ const target=sign*base, applied=sign*code/1024
+ return {mode,south,multiplier,target,applied,error:applied-target,
+  opcode:south?'07':'06',magnitude:code.toString(16).padStart(6,'0'),unitsPerArcsecPerSec:1024,verifiedOnHardware:false}
+}
+
 export class Trial {
- constructor(seconds,now,manual=""){
+ constructor(seconds,now,manual="",cfg={mode:"sidereal",multiplier:1,south:false}){
   if(manual ? !(directions[manual] && seconds===10) : ![0,30,60,300,600,1800].includes(seconds))throw RangeError('duration')
   this.seconds=seconds
   this.start=now
   this.phase='tracking'
   this.samples=[]
   this.manual=manual
-  this.rate=manual?directions[manual]:[15.041067,0]
+  this.model=manual?null:preview(cfg.mode,cfg.multiplier,cfg.south)
+  this.rate=manual?directions[manual]:[this.model.target,0]
+  this.drive=manual?this.rate:[this.model.applied,0]
   this.origin=[turn-10,0]
   this.counts=this.origin
   this.travel=[0,0]
   this.tick(now)
  }
  read(t){
-  return this.origin.map((n,i)=>wrap(n+Math.round(this.rate[i]*t/scale)))
+  return this.origin.map((n,i)=>wrap(n+Math.round(this.drive[i]*t/scale)))
  }
  sample(t){
   const next=this.read(t)
@@ -74,10 +90,10 @@ export class Session {
   if(this.events.length===256)this.events.shift()
   this.events.push([now,this.phase,reason])
  }
- start(now,seconds,manual=''){
+ start(now,seconds,manual='',cfg){
   if(!['idle','done'].includes(this.phase))return false
   if(manual && !Object.prototype.hasOwnProperty.call(directions,manual))return false
-  const trial=new Trial(manual?10:seconds,now,manual)
+  const trial=new Trial(manual?10:seconds,now,manual,cfg)
   if(this.trial){
    trial.origin=this.trial.counts
    trial.counts=trial.origin

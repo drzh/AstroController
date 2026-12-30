@@ -62,6 +62,12 @@ def summarize(rows):
             if tx and src == 0x20:
                 request = dict(packet=packet, axis=axis, command=cmd, data=data.hex(),
                                txHex=frame.hex(), zero=data == bytes(3), ack=False)
+                if len(data) == 3:
+                    magnitude = int.from_bytes(data, "big")
+                    request["model1024"] = dict(
+                        magnitude=magnitude,
+                        arcsecPerSec=(1 if cmd == 6 else -1) * magnitude / 1024,
+                        verifiedOnHardware=False)
                 rates.append(request)
                 # An overlapping command with the same address and opcode has
                 # an indistinguishable ACK. Don't credit it to either request.
@@ -89,7 +95,7 @@ def summarize(rows):
             if src == 0x20 and not data:
                 requests[-1][2] = True
             elif dst == 0x20 and len(data) == 3:
-                positions[axis].append(dict(packet=packet, count=int.from_bytes(data, "big")))
+                positions[axis].append(dict(packet=packet, seconds=float(at), count=int.from_bytes(data, "big")))
                 if len(requests) != 1 or not requests[0][2]:
                     ambiguous.add(axis)
                     continue

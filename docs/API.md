@@ -146,3 +146,13 @@ Jog 只接受通过 Host、Origin、启动密钥和会话校验的本地 WebSock
 - `versions`、`preflight`、`before`、`after`、`changes` 按 RA、DEC 排列。位置为 `{count,at}`。`changes` 沿用位置比较字段，含 `deltaCounts`、`intervalMs`、`deltaArcsec` 及区间平均值。缺值或无法比较时为 null。`positionIssue` 为 before 或 after 时指出读数失败阶段。后读失败保留已取得的回执与样本。
 - `result.attempted` 表示已开始尝试写非零帧。`startAck`、`raZeroAck`、`decZeroAck` 分别记录匹配结果。`startAt`、`zeroAt`、`endAt` 为开始启动写入、开始首轴零速写入及驱动结束的 Unix 毫秒时间。`commandIntervalMs` 用单调时钟计算前两者的间隔。`trace` 记录本轮实收发的 `{at,direction,hex}`，方向为 tx、echo、rx，时间为发送前或收到帧末字节时的 Unix 毫秒。按实际字节保留异常和残帧，回显须通过单独的协议校验。
 - `communication` 以两轴版本回复标记 both_replied 或 unconfirmed。`acknowledgements` 为 not_sent、confirmed 或 unconfirmed，后两项针对启动和双轴零速。`encoder` 针对本次点动轴，取 changed、unchanged 或 unknown。`motion` 始终为 UNKNOWN。用户导出 `scenario=jog_once` 时附带 `observation.movement` 和 `observation.stop`，均来自现场手动选择，默认 unknown。详见[报文与时序](PROTOCOL.md#v065-档位与位置)。
+
+## Jog v0.7.1 模拟偏好
+
+已认证的 GET /api/v1/config 可能返回 lab 对象。Jog 可在 POST /api/v1/config 的 language、theme 旁附带该对象。省略时沿用已保存值。
+
+```json
+{"language":"zh","theme":"night","lab":{"mode":"sidereal","south":false,"multiplier":1,"seconds":30}}
+```
+
+mode 允许 sidereal、solar、lunar、custom。倍率范围为 0.1 至 2，seconds 允许 30、60、300、600、1800 或 0（持续模拟）。配置不包含控制权、运动状态或报文。修改配置不会启动会话。模拟状态与日志只在当前前端会话内。

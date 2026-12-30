@@ -122,3 +122,13 @@ body.fallback main{pointer-events:none}
 #lab .row:last-of-type{position:sticky;bottom:0;background:var(--sheet)}
 @media(max-width:760px){.status button{padding:.5em}}
 #labPad button{touch-action:none}
+#factor{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:6px;width:5em;padding:.3em}
+#auxPreview{color:var(--act)}
+#lab[open]{gap:.45em;grid-template-columns:minmax(0,1fr)}
+#lab .row{flex-wrap:wrap;gap:.35em}
+#lab button,#lab a{padding:.45em .65em}
+@media(max-height:420px){
+ #lab[open]{gap:.28em}
+ #lab button,#lab a{padding:.35em .55em}
+ #lab td,#lab th{padding:.15em}
+}

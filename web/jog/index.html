@@ -113,10 +113,20 @@
  <details id="raw"><summary data-i="frames"></summary><pre id="log"></pre></details>
 </dialog>
 <dialog id="lab">
- <div class="row"><h2 data-i="offline"></h2><b id="labState" role="status">—</b><button id="labExit" data-i="close"></button></div>
+ <div class="row"><h2 data-i="labTitle"></h2><b id="labState" role="status">—</b><button id="labExit" data-i="close"></button></div>
+ <div id="labSettings" class="row">
+  <select id="hemisphere" aria-label="Hemisphere / 半球"><option value="north" data-i="northLab"></option><option value="south" data-i="southLab"></option></select>
+  <select id="labMode" aria-label="Mode / 模式">
+   <option value="sidereal" data-i="starLab"></option><option value="solar" data-i="solarLab"></option>
+   <option value="lunar" data-i="lunarLab"></option><option value="custom" data-i="customLab"></option>
+  </select>
+  <label id="factorLabel" hidden>×<input id="factor" type="number" min="0.1" max="2" step="any" required value="1"></label>
+  <span id="saved" role="status"></span><button id="labSave" data-i="labSave"></button>
+ </div>
+ <output id="auxPreview"></output>
  <div class="row">
   <select id="duration" aria-label="s"><option>30</option><option>60</option><option>300</option><option>600</option><option>1800</option><option value="0" data-i="continuous"></option></select>
-  <span data-i="seconds"></span>
+  <span id="durationUnit" data-i="seconds"></span>
   <button id="labFault" data-i="loseLink" hidden></button>
   <button id="reconnectLab" data-i="checkLab" hidden></button>
   <button id="labStart" class="primary" data-i="simulate"></button>

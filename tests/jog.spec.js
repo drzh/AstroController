@@ -469,11 +469,12 @@ test('offline encoder intervals, wrap, 5 s follow-up and full export',async({pag
    const {samples,drift,axes,source,phase}=trial.report()
    return phase==='done' && source==='simulation' && samples.length===seconds+2 &&
     samples.at(-1)[0]===seconds+5 && drift.every(x=>x===0) && axes[1].mean===0 &&
-    Math.abs(axes[0].error)<0.04 && Math.abs(axes[0].mean-15.041067)<0.002
+    Math.abs(axes[0].error-trial.model.error*seconds)<0.04 && Math.abs(axes[0].mean-15.041067)<0.002
   })
  })
  expect(results).toEqual(Array(5).fill(true))
  await by('openLab').tap()
+ await expect(page.locator('#lab h2')).toHaveText('离线模拟 · 无实机连接')
  await by('duration').selectOption({label:'1800'})
  await by('labStart').tap()
  await expect(by('labData')).toContainText('RA')
@@ -529,6 +530,68 @@ test('continuous simulation, timeout, read-only reconnect, explicit stop then si
  await expect(by('labState')).toContainText('点动')
  await page.mouse.up()
  await expect(by('labState')).toContainText('复测')
+ await status('locked')
+ expect(errors).toEqual([])
+})
+
+test('Lab rate polarity, quantization, custom bounds, persistence and Retroid controls',async({page},info)=>{
+ test.setTimeout(30000)
+ const {by,native,status,errors}=await openJog(page,info)
+ await page.evaluate(async()=>{
+  const {preview,Trial}=await import('/lab.js')
+  for(const south of [false,true]){
+   for(const [mode,multiplier,hex] of [['sidereal',1,'003c2a'],['solar',1,'003c00'],['lunar',1,'0039f8'],['custom',.1,'000604'],['custom',2,'007854']]){
+    const p=preview(mode,multiplier,south)
+    if(p.magnitude!==hex || p.opcode!==(south?'07':'06') || Math.abs(p.error)>1/2048 || p.verifiedOnHardware)throw Error(mode)
+    const trial=new Trial(1800,0,'',{mode,multiplier,south})
+    trial.tick(1805000)
+    if(Math.sign(trial.axes[0].mean)!==(south?-1:1) || Math.abs(trial.axes[0].error-1800*p.error)>.04 || trial.axes[1].mean!==0)throw Error('encoder')
+   }
+  }
+  for(const bad of [NaN,Infinity,-1,0,.0999,2.001,'1']){
+   let rejected=false
+   try{preview('custom',bad,false)}catch{rejected=true}
+   if(!rejected)throw Error('bad multiplier')
+  }
+ })
+ await by('lang').tap()
+ await by('openLab').tap()
+ await expect(page.locator('#lab h2')).toHaveText('Offline simulation · no mount')
+ await by('labMode').selectOption('custom')
+ await by('hemisphere').selectOption('south')
+ await by('duration').selectOption('0')
+ await by('factor').fill('2.1')
+ await expect(by('labStart')).toBeDisabled()
+ await expect(by('labSave')).toBeDisabled()
+ await by('factor').fill('2')
+ await expect(by('auxPreview')).toContainText('07 007854')
+ await by('labSave').tap()
+ await expect(by('saved')).toHaveText('Saved')
+ await page.reload()
+ await by('openLab').tap()
+ await expect(by('labMode')).toHaveValue('custom')
+ await expect(by('hemisphere')).toHaveValue('south')
+ await expect(by('duration')).toHaveValue('0')
+ await expect(by('factor')).toHaveValue('2')
+ await expect(by('labStart')).toBeEnabled()
+ for(const [width,height] of [[600,300],[720,360],[1334,750]]){
+  await page.setViewportSize({width,height})
+  expect(await by('lab').evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBe(true)
+ }
+ await native(1)
+ await native(0)
+ await expect(by('labState')).toContainText('Simulating')
+ await expect(by('labSave')).toBeDisabled()
+ await page.setViewportSize({width:720,height:360})
+ await page.screenshot({path:'test-results/lab-071.png'})
+ await native(2)
+ await native(0)
+ await expect(by('labStart')).toBeEnabled({timeout:7500})
+ await native(64)
+ await native(4160)
+ await expect(by('labState')).toContainText('Jogging')
+ await expect(by('labState')).toContainText('Checking drift',{timeout:2500})
+ await native(0)
  await status('locked')
  expect(errors).toEqual([])
 })

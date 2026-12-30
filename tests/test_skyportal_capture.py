@@ -58,6 +58,17 @@ class CaptureTest(unittest.TestCase):
         audit = summarize([row(1, 1, 1, start + start, True), row(2, 2, 1, start + reply)])
         self.assertFalse(any(r["ack"] for r in audit["trackingRequests"]))
 
+    def test_offline_model_does_not_claim_calibration(self):
+        # Same magnitude, opposite opcodes. The second frame is synthetic.
+        data = summarize([row(1, 0, 1, "3b06201006003bb7d23b06201007003bb7d1", True)])
+        plus, minus = [r["model1024"] for r in data["trackingRequests"]]
+        self.assertEqual(plus["magnitude"], 15287)
+        self.assertEqual(plus["arcsecPerSec"], 14.9287109375)
+        self.assertEqual(minus["arcsecPerSec"], -plus["arcsecPerSec"])
+        self.assertFalse(plus["verifiedOnHardware"])
+        self.assertFalse(minus["verifiedOnHardware"])
+        self.assertNotEqual(round(15.041067 * 1024), plus["magnitude"])
+
     def test_invalid_capture(self):
         for seq, payload in [(1, "3b"), (1, "3b0420102400a9"), (9, "3b0420102400a8")]:
             with self.assertRaises(ValueError):

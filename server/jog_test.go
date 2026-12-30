@@ -33,3 +33,43 @@ func TestJogNoHTTPControl(t *testing.T) {
 		t.Fatal("interrupt armed the device")
 	}
 }
+
+func TestLabPreferencesNeverArm(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	load := func() *Server {
+		s, err := NewJog("8765", path, func(context.Context) (net.Conn, error) { t.Fatal("unexpected connection"); return nil, ErrWiFi })
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.sessions["local"] = time.Time{}
+		s.inspect.clients["local"] = &inspectionClient{Generation: 1}
+		return s
+	}
+	s := load()
+	defer s.Shutdown()
+	update := func(lab string) int {
+		return postLocal(s, "config", `{"language":"en","theme":"day","lab":`+lab+"}").Code
+	}
+	for _, v := range []string{
+		`{"mode":"custom","multiplier":0.09}`,
+		`{"mode":"custom","multiplier":2.01}`,
+		`{"mode":"off","multiplier":1}`,
+		`{"mode":"sidereal","multiplier":1,"seconds":31}`,
+		`{"mode":"custom","multiplier":1,"start":true}`,
+	} {
+		if update(v) != 400 {
+			t.Fatal(v)
+		}
+	}
+	if update(`{"mode":"custom","south":true,"multiplier":2,"seconds":0}`) != 200 {
+		t.Fatal("save")
+	}
+	if postLocal(s, "config", `{"language":"zh","theme":"night"}`).Code != 200 {
+		t.Fatal("theme")
+	}
+	next := load()
+	defer next.Shutdown()
+	if next.inspect.file.Lab == nil || *next.inspect.file.Lab != (labPreferences{Mode: "custom", South: true, Multiplier: 2}) || next.inspect.jog.JogStatus().Phase != "locked" {
+		t.Fatal("invalid reload")
+	}
+}

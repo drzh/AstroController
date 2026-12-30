@@ -1,12 +1,15 @@
-import {openLab,labStop} from './lab-ui.js'
+import {openLab,configureLab,labInput} from './lab-ui.js'
 import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
  continuous:['持续','Continuous'],loseLink:['模拟断线','Drop link'],checkLab:['只读重连','Read status'],
- labHold:['停后复测完成再按住点动 · 10 s','Hold to jog after recheck · 10 s'],
- lab:['模拟','Lab'],offline:['离线模拟 · 无实机连接','Offline simulation · no mount'],
- simulate:['开始模拟','Start simulation'],seconds:['秒 · 北半球恒星时','s · Northern sidereal'],
+ labHold:['复测后点动 · L2 + 方向 · 10 s','Jog after recheck · L2 + D-pad · 10 s'],
+ lab:['模拟','Lab'],labTitle:['离线模拟 · 无实机连接','Offline simulation · no mount'],
+ simulate:['开始模拟 · A','Simulate · A'],seconds:['秒','s'],
+ northLab:['北半球','North'],southLab:['南半球','South'],starLab:['恒星时','Sidereal'],
+ solarLab:['太阳时','Solar'],lunarLab:['近似月球','Mean lunar'],customLab:['自定义','Custom'],
+ labSave:['保存设置','Save'],
  count24:['位置','Count'],theory:['理论 ″','Target ″'],measured:['实测 ″','Encoder ″'],diff:['误差 ″','Error ″'],
  avg:['均速 ″/s','Mean ″/s'],rateDiff:['速差 ″/s','Error ″/s'],
  recheck:['停后 5 秒计数差 · RA / DEC','5 s drift · RA / DEC'],exportLab:['导出模拟日志','Export simulation'],
@@ -432,7 +435,7 @@ window.astroInput=(bits,axes,at)=>{
  const prior=physical
  physical=bits||0
  if($('verify').open)$('confirm').disabled=!confirmed() || !!physical
- if($('lab').open){if(bits==null || bits&2)labStop();return}
+ if($('lab').open){labInput(bits,prior,at);return}
  if(bits==null || bits&2){halt();return}
  if(!online || zeroMode)return
  if(siderealMode){
@@ -631,6 +634,7 @@ async function init(){
     if(socket.readyState!==1)return
     lang=cfg.language
     theme=cfg.theme
+    configureLab(cfg.lab,lab=>api("config",{language:lang,theme,lab}))
     display.load(cfg.keepScreenOn)
     version=data.appVersion
     online=true
