@@ -1,19 +1,17 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.4
+# AstroController v0.6.5
 
-**Android Jog 可以让真实 CG-5 运动。** 固定档位和实际停转行为尚未在这台设备上验证。仅限现场有人、能立即物理断电时使用。无线断线后电机可能继续运动。
+**本版只需安装 Android Jog。** 同签名 APK 可覆盖升级 v0.6.4。仅限已核实的 CG-5、自制 AUX 转接器和 SkyPortal。无线断线可能导致电机持续运动。使用时须在场并能随时物理断电。界面默认中文，点 EN 可切换英文。
 
-Android Inspect 支持**手动确认后读取一次** CG-5 + SkyPortal 的电机版本和轴位置。Retroid Pocket 3 已成功读取一次双轴版本与位置。独立的 **Zero Check** 测试包可以向这套 CG-5 发送手动零速命令。回执无法证明机械停转。 界面默认中文，按 EN 切换英文。各应用分别保存语言偏好。
+| 入口 | 构建或启动方式 | 用途 |
+|---|---|---|
+| Jog | `dist/AstroController-jog-debug.apk` | 1～9 档单轴点动、双轴读数、停止和验收日志 |
+| Inspect | `--real` 或 Android Inspect | 桌面离线诊断。已安装的 Android 版可手动只读查询 |
+| Zero Check | Android Zero Check | 独立双轴手动零速测试 |
+| Demo | `--demo` 或 Android Demo | 模拟手柄、跟踪和校准 |
 
-| 入口 | Android 调试包 | 桌面启动参数 | 用途 |
-|---|---|---|---|
-| Jog | `dist/AstroController-jog-debug.apk` | — | 每轮确认后允许一次 RA 或 DEC 低速点动。无跟踪控制 |
-| Inspect | `dist/AstroController-inspect-debug.apk` | `--real` | 设备档案、离线测试、位置对比及日志。仅 Android 支持实机读取 |
-| Zero Check | `dist/AstroController-stopcheck-debug.apk` | — | 每轮确认并核对双轴固件后，各发一次手动零速。无跟踪指令 |
-| Demo | `dist/AstroController-demo-debug.apk` | `--demo` | 手柄、触控、模拟跟踪和校准 |
-
-四款 APK 可并存。可用同签名、同包名的 APK 分别覆盖安装 v0.6.3 并保留设置。参见[安装说明](docs/ANDROID.md)。本工作区在 `dist/v0.6.3/` 保留旧版。桌面版在项目目录执行相应命令，然后访问程序显示的本机网址。
+[Android 安装与测试](docs/ANDROID.md)提供实机步骤。桌面程序在项目目录执行下列命令之一后访问本机网址。
 
 ```bash
 ./dist/astrocontroller --real
@@ -25,19 +23,11 @@ Android Inspect 支持**手动确认后读取一次** CG-5 + SkyPortal 的电机
 
 ## Android 实机点动
 
-单独安装 [Jog](docs/jog-locked.png)。Demo 仍为模拟，Inspect 只读，Zero Check 仅验证手动零速回执。所有入口都不设置或关闭实机跟踪。v0.6.3 测试已结束，未取得实机位置对比记录。
-
-1. 仅限已核实的 CG-5、转接器和 SkyPortal。卸下镜筒和配重，检查两轴与线缆的活动空间。人在电源开关旁，确认设备静止、跟踪关闭。退出其他控制软件并核对自己的热点。
-2. 点击“准备点动”，逐项完成[现场确认](docs/jog-confirm.png)。程序核对两轴 MC 5.07 和两轴手动零速回执。等待显示[等待按住方向](docs/jog-ready.png)。
-3. 15 秒内按住一个屏幕方向，或先按住 L2 再按十字键。左右对应 RA− 和 RA+，上下对应 DEC+ 和 DEC−。符号表示命令方向。程序复查所选轴固件，随后请求固定 1 档。首次只做短促点动。
-4. 松开即请求手动零速，也可按“停止点动”或 B。先尝试停止活动轴，再向另一轴发零速。2 秒上限和 500 毫秒输入超时均依赖可用的通信链路。**若运动异常、松开后仍在运动或无法确认停转，立即物理断电。** 回执不能证明机械停转。
-5. 在现场核实设备。运动请求发出后，启动或停止回执缺失会[锁定本次会话](docs/jog-fault.png)。异常时不要重复操作。通过“本轮日志 → 分享日志”保存结果，另行记录实际方向及停转情况。详见[协议证据](docs/PROTOCOL.md#v064-单轴点动)和[安全限制](docs/SAFETY.md)。
-
-## 核对安装版本
-
-四个应用在本机会话启动前就会在左上角标志旁显示 **v0.6.4**。在 Android Inspect 选择内置 CG-5 后，即使未连接 Wi-Fi，也应看到“仅限 CG-5”，并能点“读取实机”。参见[正常启动界面](docs/inspect-ready.png)。只有确认读取后才检查 Wi-Fi。
-
-若 Inspect 启动失败，底部会显示失败环节。点“重试启动”只重建本机会话。旧版在 WebView 无法填充设备列表时，也可能显示“实机连接未开放”。桌面版 Inspect 仍仅支持离线测试。
+1. 打开 [Jog v0.6.5](docs/jog-locked.png)，确认左上角版本。卸下镜筒和配重，确认两轴与线缆有足够空间，设备静止且跟踪已关闭。退出其他控制软件，核实热点。
+2. 在 1～9 档中选择档位。初次建议用默认 6 档短按。点“准备点动”，核对[现场清单](docs/jog-confirm.png)，在清单下方一次确认全部条件。双轴 MC 5.07、手动零速回执和位置读数通过后出现[就绪界面](docs/jog-ready.png)。
+3. 15 秒内按住一个屏幕方向，或按住 L2 再按十字键。左右为 RA−、RA+，上下为 DEC+、DEC−。每轮只动一轴，复核所选轴固件后发令。10 秒为按住上限，输入超时为 500 ms。Jog 不控制跟踪。
+4. 松开、按 B 或“停止点动”请求两轴手动零速，活动轴优先。**运动异常或无法确认停转时立即物理断电。** 回执不完整会[锁定会话](docs/jog-fault.png)。
+5. 双轴零速回复后读取结束位置。打开[验收与日志](docs/jog-report.png)，核对通信、回执与两轴计数变化，手动记录机械运动和停转，分享 JSON。[验收标准](docs/ACCEPTANCE.md#v065-jog-验收) · [协议证据](docs/PROTOCOL.md#v065-档位与位置) · [安全限制](docs/SAFETY.md)
 
 ## 屏幕常亮
 

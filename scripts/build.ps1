@@ -17,19 +17,11 @@ try {
             if ($LASTEXITCODE) { throw "Go mobile tools failed" }
             gomobile bind -target=android/arm64,android/amd64 -androidapi 26 -javapkg=org.astrocontroller -o dist/astrocontroller.aar ./platform/android/bridge
             if ($LASTEXITCODE) { throw "AAR build failed" }
-            & ./platform/android/gradlew.bat --no-daemon -p platform/android :app:testDebugUnitTest :app:testInspectUnitTest :app:testJogUnitTest :app:testStopcheckUnitTest :app:assembleDebug :app:assembleInspect :app:assembleStopcheck :app:assembleJog
+            & ./platform/android/gradlew.bat --no-daemon -p platform/android :app:testJogUnitTest :app:assembleJog
             if ($LASTEXITCODE) { throw "APK build failed" }
             Copy-Item platform/android/app/build/outputs/apk/jog/app-jog.apk dist/AstroController-jog-debug.apk
             & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify dist/AstroController-jog-debug.apk
             if ($LASTEXITCODE) { throw "Jog signing check failed" }
-            Copy-Item platform/android/app/build/outputs/apk/stopcheck/app-stopcheck.apk dist/AstroController-stopcheck-debug.apk
-            & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify dist/AstroController-stopcheck-debug.apk
-            if ($LASTEXITCODE) { throw "Zero Check signing check failed" }
-            Copy-Item platform/android/app/build/outputs/apk/inspect/app-inspect.apk dist/AstroController-inspect-debug.apk
-            & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify dist/AstroController-inspect-debug.apk
-            if ($LASTEXITCODE) { throw "Inspect signing check failed" }
-            Copy-Item platform/android/app/build/outputs/apk/debug/app-debug.apk dist/AstroController-demo-debug.apk
-            & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify dist/AstroController-demo-debug.apk
         }
         default {
             $env:GOOS=$Task.Substring(6)

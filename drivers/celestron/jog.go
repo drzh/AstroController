@@ -10,16 +10,11 @@ import (
 	"astrocontroller/core/protocol"
 )
 
-// Only the Jog build can supply a hardware connection here. No input
-// selects a rate, constructs a payload or chooses an AUX destination.
-func jogFrame(axis byte, positive, move bool) []byte {
+// Stopping always uses MC_MOVE_POS with a single zero, even for negative motion.
+func jogFrame(axis byte, positive bool, rate byte) []byte {
 	cmd := byte(0x24)
-	rate := byte(0)
-	if move {
-		rate = 1
-		if !positive {
-			cmd = 0x25
-		}
+	if !positive && rate != 0 {
+		cmd = 0x25
 	}
 	b, _ := (protocol.Frame{From: protocol.App, To: axis, Command: cmd, Data: []byte{rate}}).Encode()
 	return b
@@ -51,15 +46,15 @@ func readJog(r *bufio.Reader, request []byte) bool {
 
 // JogOnce has one writer. An early release can interrupt waiting for a
 // start reply without cancelling the socket needed for both zero writes.
-func JogOnce(conn net.Conn, axis mount.Axis, positive bool, release <-chan struct{}, started func()) (out mount.JogResult) {
-	if axis != mount.RA && axis != mount.DEC {
+func JogOnce(conn net.Conn, axis mount.Axis, positive bool, rate int, release <-chan struct{}, started func()) (out mount.JogResult) {
+	if (axis != mount.RA && axis != mount.DEC) || rate < 1 || rate > 9 {
 		return out
 	}
 	first, other := byte(protocol.RA), byte(protocol.DEC)
 	if axis == mount.DEC {
 		first, other = other, first
 	}
-	start := jogFrame(first, positive, true)
+	start := jogFrame(first, positive, byte(rate))
 	r := bufio.NewReaderSize(conn, 64)
 	if conn.SetReadDeadline(time.Now().Add(300*time.Millisecond)) != nil {
 		return out
@@ -70,7 +65,8 @@ func JogOnce(conn net.Conn, axis mount.Axis, positive bool, release <-chan struc
 	default:
 	}
 	out.Attempted = true
-	out.StartMS = time.Now().UnixMilli()
+	startTime := time.Now()
+	out.StartMS = startTime.UnixMilli()
 	var pending chan bool
 	if writeJog(conn, start) {
 		pending = make(chan bool, 1)
@@ -83,7 +79,7 @@ func JogOnce(conn net.Conn, axis mount.Axis, positive bool, release <-chan struc
 				started()
 				// Watch for EOF or unsolicited bytes during the hold. Never
 				// consume a stop response while this monitor is active.
-				if r.Buffered() == 0 && conn.SetReadDeadline(time.Now().Add(2100*time.Millisecond)) == nil {
+				if r.Buffered() == 0 && conn.SetReadDeadline(time.Now().Add(mount.JogLimit+100*time.Millisecond)) == nil {
 					lost := make(chan struct{})
 					go func() { _, _ = r.Peek(1); close(lost) }()
 					select {
@@ -98,14 +94,16 @@ func JogOnce(conn net.Conn, axis mount.Axis, positive bool, release <-chan struc
 	}
 	// Always try the moving axis first, including after lost start ACK or
 	// partial write. Do not wait for the start reply before writing zero.
-	out.ZeroMS = time.Now().UnixMilli()
-	stop := jogFrame(first, true, false)
+	zeroTime := time.Now()
+	out.ZeroMS = zeroTime.UnixMilli()
+	out.CommandIntervalMS = zeroTime.Sub(startTime).Milliseconds()
+	stop := jogFrame(first, true, 0)
 	sent := writeJog(conn, stop)
 	if pending != nil {
 		out.StartAck = <-pending
 	}
 	matched := out.StartAck && sent && conn.SetReadDeadline(time.Now().Add(650*time.Millisecond)) == nil && readJog(r, stop)
-	second := jogFrame(other, true, false)
+	second := jogFrame(other, true, 0)
 	sent = writeJog(conn, second)
 	secondAck := matched && sent && conn.SetReadDeadline(time.Now().Add(650*time.Millisecond)) == nil && readJog(r, second) && r.Buffered() == 0
 	if axis == mount.RA {

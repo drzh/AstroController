@@ -43,6 +43,8 @@ def summarize(rows):
     # overlapping replies are excluded from latency calculations.
     closes, rates, manual, slow = [], [], [], []
     positions = {"ra": [], "dec": []}
+    jog_frames = []
+    pending_rates = {}
     waiting = {}
     ambiguous = set()
     for packet, at, tx, frame in frames(rows, closes):
@@ -51,10 +53,33 @@ def summarize(rows):
         axis = {0x10: "ra", 0x11: "dec"}.get(dst if src == 0x20 else src)
         if not axis:
             continue
+        if cmd in (0x24, 0x25):
+            direction = "tx" if tx else "echo" if src == 0x20 else "rx"
+            jog_frames.append(dict(packet=packet, ms=float(at * 1000), direction=direction,
+                                   axis=axis, hex=frame.hex()))
+        if cmd in (6, 7):
+            key = (axis, cmd)
+            if tx and src == 0x20:
+                request = dict(packet=packet, axis=axis, command=cmd, data=data.hex(),
+                               txHex=frame.hex(), zero=data == bytes(3), ack=False)
+                rates.append(request)
+                # An overlapping command with the same address and opcode has
+                # an indistinguishable ACK. Don't credit it to either request.
+                if key in pending_rates:
+                    pending_rates[key] = None
+                else:
+                    pending_rates[key] = (request, at)
+            elif not tx and pending_rates.get(key):
+                request, sent = pending_rates[key]
+                if src == 0x20 and frame.hex() == request["txHex"] and "echo" not in request:
+                    request["echo"] = packet
+                elif dst == 0x20 and data == bytes([1]) and "echo" in request:
+                    request.update(ack=True, rx=packet, rxHex=frame.hex(),
+                                   elapsedMs=float((at - sent) * 1000))
+                    del pending_rates[key]
+                else:
+                    pending_rates[key] = None
         if tx and src == 0x20:
-            if cmd in (6, 7):
-                rates.append(dict(packet=packet, axis=axis, command=cmd,
-                                  data=data.hex(), zero=data == bytes(3)))
             if cmd in (0x24, 0x25) and data == bytes(1):
                 manual.append(dict(packet=packet, axis=axis))
             if cmd == 1 and not data:
@@ -73,9 +98,10 @@ def summarize(rows):
                 if elapsed >= 1000:
                     slow.append(dict(axis=axis, tx=sent, rx=packet, ms=float(elapsed)))
                 del waiting[axis]
-    if not any(positions.values()) and not rates and not manual:
+    if not any(positions.values()) and not rates and not jog_frames:
         raise ValueError("no relevant AUX exchanges found")
     return dict(motion="UNKNOWN", trackingRequests=rates, manualZeroRequests=manual,
+                jogFrames=jog_frames,
                 positions=positions, slowPositionReplies=slow, tcpClosePackets=closes,
                 unmatchedPositionRequests={k: [q[0] for q in v] for k, v in waiting.items()},
                 ambiguousPositionAxes=sorted(ambiguous))

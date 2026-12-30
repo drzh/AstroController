@@ -13,7 +13,8 @@
 <main>
 <header>
  <img src="/icon.svg" alt=""><h1>AstroController <span id="version">v{{version}}</span></h1>
- <b class="badge" data-i="real">实机 · 点动</b><span class="grow"></span>
+ <b class="badge" id="mode">实机 · 点动</b><span class="grow"></span>
+ <button id="switchMode" disabled></button>
  <button id="keepScreenOn" aria-pressed="false" disabled><span class="full"></span><span class="short"></span></button>
  <button id="theme" disabled></button><button id="lang" disabled>EN</button>
 </header>
@@ -29,8 +30,9 @@
   <p id="note"></p>
   <div class="row"><button id="report" disabled data-i="report"></button><button class="primary" id="arm" disabled data-i="arm"></button></div>
  </section>
- <section class="controls">
-  <div class="row"><b data-i="rate"></b><span data-i="limit"></span></div>
+ <section class="controls" id="manual">
+  <div class="row"><b id="rateLabel"></b><span data-i="limit"></span></div>
+  <div id="rates" role="group" aria-labelledby="rateLabel"></div>
   <div class="pad">
    <button disabled data-dir="dec+" aria-label="DEC +">▲ DEC+</button>
    <button disabled data-dir="ra-" aria-label="RA −">◀ RA−</button>
@@ -40,6 +42,19 @@
   </div>
   <p id="hint" data-i="hint"></p>
  </section>
+ <section id="zeroPanel" hidden>
+  <div class="row"><h2 data-i="tracking"></h2><span data-i="followTime"></span></div>
+  <table>
+   <thead><tr><th data-i="axis"></th><th data-i="beforeZero"></th><th data-i="afterZero"></th><th data-i="later"></th></tr></thead>
+   <tbody id="zeroCounts"></tbody>
+  </table>
+  <div class="boards">
+   <div class="row"><b data-i="postDelta"></b><span data-i="speedUnit"></span></div>
+   <div class="row"><b>RA</b><output id="raDrift">—</output></div>
+   <div class="row"><b>DEC</b><output id="decDrift">—</output></div>
+  </div>
+  <p data-i="zeroCaution"></p>
+ </section>
 </div>
 <footer>
  <div><b data-i="unknown"></b><p data-i="warning"></p></div>
@@ -47,17 +62,43 @@
 </footer>
 </main>
 <dialog id="verify" aria-labelledby="title">
- <h2 id="title" data-i="review"></h2>
+ <div class="row"><h2 id="title" data-i="review"></h2><b id="roundRate"></b></div>
  <p data-i="sequence"></p>
- <label><input type="checkbox" id="clear"><span data-i="clear"></span></label>
- <label><input type="checkbox" id="power"><span data-i="power"></span></label>
- <label><input type="checkbox" id="exclusive"><span data-i="exclusive"></span></label>
- <label><input type="checkbox" id="stationary"><span data-i="stationary"></span></label>
- <label><input type="checkbox" id="acceptMotion"><span data-i="acceptMotion"></span></label>
+ <ul id="conditions">
+  <li data-i="clear"></li>
+  <li data-i="power"></li>
+  <li data-i="exclusive"></li>
+  <li data-i="stationary"></li>
+  <li data-i="risk"></li>
+ </ul>
+ <label><input type="radio" id="acceptMotion" name="consent" aria-describedby="conditions"><span data-i="acceptMotion"></span></label>
  <div class="row"><button id="cancel" autofocus data-i="cancel"></button><button class="primary" id="confirm" disabled data-i="confirm"></button></div>
 </dialog>
-<dialog id="details">
- <div class="row"><h2 data-i="report"></h2><button id="close" data-i="close"></button></div>
- <pre id="log"></pre><a href="/share" id="share" data-i="share"></a>
+<dialog id="details" aria-labelledby="reportTitle">
+ <div class="row"><h2 id="reportTitle"></h2><button id="close" data-i="close" autofocus></button></div>
+ <p id="reportMessage" role="status" hidden></p>
+ <div id="evidence">
+  <div><span data-i="communication"></span><b id="communication"></b></div>
+  <div><span data-i="replies"></span><b id="replies"></b></div>
+  <div><span data-i="encoder"></span><b id="encoder"></b></div>
+  <div><span data-i="mechanical"></span><b id="mechanical"></b></div>
+ </div>
+ <table>
+  <thead><tr><th data-i="axis"></th><th id="fromLabel"></th><th data-i="to"></th><th id="laterLabel" data-i="later"></th><th id="deltaLabel"></th></tr></thead>
+  <tbody id="samples"></tbody>
+ </table>
+ <div class="observations">
+  <label id="motionField"><span data-i="seen"></span><select id="movement">
+   <option value="unknown" data-i="unknown"></option><option value="observed" data-i="observed"></option>
+   <option value="not_seen" data-i="not_seen"></option><option value="unexpected" data-i="unexpected"></option>
+  </select></label>
+  <label><span id="stopLabel"></span><select id="stopped">
+   <option value="unknown" data-i="unrecorded"></option><option value="observed_stop" id="stopChoice"></option>
+   <option value="continued" data-i="continued"></option>
+  </select></label>
+ </div>
+ <p id="reportNote"></p>
+ <a href="/share" id="share" data-i="share"></a>
+ <details id="raw"><summary data-i="frames"></summary><pre id="log"></pre></details>
 </dialog>
 </body></html>

@@ -19,7 +19,7 @@ func TestJogNoHTTPControl(t *testing.T) {
 	defer s.Shutdown()
 	s.sessions["local"] = time.Time{}
 	s.inspect.clients["local"] = &inspectionClient{Generation: 1}
-	for _, path := range []string{"connect", "device", "sample", "zero-check", "arm", "jog", "start", "manual", "tracking", "raw", "authorize", "simulate", "stop", "disconnect"} {
+	for _, path := range []string{"connect", "device", "sample", "zero-check", "tracking_zero", "arm", "jog", "start", "manual", "tracking", "raw", "authorize", "simulate", "stop", "disconnect"} {
 		w := postLocal(s, path, confirmZero(1))
 		if w.Code != 403 {
 			t.Fatal(path, w.Code)

@@ -115,11 +115,20 @@ POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationP
 - POST sample 的 `scenario=position_pair` 限 cg5 和 skyportal。`source=capture`，使用[历史计数](PROTOCOL.md#v063-位置对比与断线记录)计算，`ra.degrees` 与 `dec.degrees` 取第二次位置。无固件或本次采样，`sampledAt`、`elapsedMs` 均为 0。不生成本次报文，不接受 `comparePrevious=true`。
 - Zero Check 报告新增 `timing.ra` 和 `timing.dec`。`versionMs`、`manualZeroMs` 表示已尝试的请求从开始到验证结束或失败的耗时，单位毫秒。未尝试时省略。`error` 可为 `timeout`、`connection_lost`、`invalid_reply`、`cancelled`。这些时间无需记录原始报文，不能作为机械响应时间。
 
-## v0.6.4 Android Jog
+## v0.6.6 Android Jog
 
-仅独立 Jog 安装包提供。入口与配置独立，沿用本机 Host、Origin、启动密钥和会话校验。认证后的 REST 除 config 和 screen 外全部拒绝，不提供 HTTP 运动、原始帧或端点选择接口。单一认证 WebSocket 用于本轮输入和状态，断开后结束该服务实例的点动能力。
+沿用下方的单个认证 WebSocket。`action=tracking_zero` 要求本轮 `acceptTrackingZero=true` 及 `clear`、`power`、`exclusive`、`stationary` 全为真，禁止点动授权、非零档位与方向。`arm` 也拒绝跟踪清零授权。代次、序号和新鲜度沿用点动规则。只有用户点击并确认才建立设备连接。
 
-- 服务端通知含 `appVersion` 与 `jog`。`jog.phase` 为 locked、checking、ready、starting、held、stopping、done 或 fault。`motion` 记录机械状态，始终是 UNKNOWN。`versions`、`preflight` 依次为 RA、DEC。`remainingMs` 为准备时间或本次按住剩余上限。`generation` 随预检、就绪、撤销及结束更新。
-- 操作来自本地界面。`arm` 需要全部五项现场确认。无方向预选。`start` 只在准备期接受 ra+、ra-、dec+、dec- 之一。`hold` 只能续期同一方向。启动和续期须使用当前代次、递增序号和 250 ms 内的时间戳。500 ms 输入租约不延长 2 秒连续上限。`release` 与 `stop` 不受普通请求新鲜度限制，不能启动运动。拒绝未知字段。Android 生命周期、设备中断、B 键及组合键释放还可以直接通知 Go。
-- 只有 Go 安全控制器可以进入点动流程。WebSocket 中断或输入失效后，已启动的驱动仍独立尝试活动轴及另一轴的手动零速，不重连。预检中断时关闭连接。所有设备通信均在状态锁外进行。详细顺序见[点动协议](PROTOCOL.md#v064-单轴点动)。
-- 用户导出 `scenario=jog_once` 的本轮快照，含固定 `rate=1`、应用版本、请求方向、状态和 `result`。`attempted` 表示尝试发出非零请求，`startAck`、`raZeroAck`、`decZeroAck` 是独立回复是否通过校验。`startAt`、`zeroAt`、`endAt` 为本机发送流程开始、开始请求零速和驱动处理结束的 Unix 毫秒时间。未执行的步骤可无时间戳。日志不含地址、令牌或原始报文。上述时间无法测出机械运动时长。
+- `trackingZero=true` 时经历 checking、zeroing、measuring、observing、sampling，最终为 done、locked 或 fault。`observing` 的 `remainingMs` 为距复测的时间。`stop`、B 键、中断及关闭会话取消剩余流程。
+- `trackingZeroAttempted` 与 `trackingZeroAck` 均按 RA、DEC 排列。`before`、`after`、`followUp` 为清零前、双轴回执后及复测位置。`changes` 比较前两组，`postChanges` 比较后两组，`encoder` 以两轴复测差为准。样本缺失的轴返回 null，汇总为 unknown。`done` 仍可能缺失测量。
+- 清零日志的 `scenario` 为 `tracking_zero`，`observation.stillness` 是人工选择的 unknown、stationarySeen 或 continued。点动继续使用 `jog_once`。两者均保留 `motion=UNKNOWN`、版本、时间戳与原始帧。摘要绘制异常时仍能导出原始 JSON。
+
+## v0.6.5 Android Jog
+
+Jog 只接受通过 Host、Origin、启动密钥和会话校验的本地 WebSocket。REST 只开放配置和常亮偏好。会话断开时撤销控制。服务端推送 `appVersion` 与 `jog`，完成后可在本机查看一轮报告。
+
+- `arm` 指定整数 `rate` 1～9。现场清单下方一次确认同时声明 `clear`、`power`、`exclusive`、`stationary` 和 `acceptMotion`，后端逐项校验。预检前清除上一轮读数。`start` 只允许就绪期内新按下的 ra+、ra-、dec+ 或 dec-。`hold` 只能续期同一方向。两者均禁止另选档位。请求校验代次、递增序号和 250 ms 新鲜度。`release` 和 `stop` 始终可请求结束。Android 可直接通知 Go 撤销输入。
+- `phase` 依次涉及 locked、checking、ready、starting、held、stopping、measuring、done，启动或停止回执不完整时为 fault。`remainingMs` 对应 15 秒就绪窗口或从按下起 10 秒上限。500 ms 租约只维持输入。`reason` 记录结束原因。`armedAt`、`pressedAt`、`stopRequestedAt` 为确认受理、按下、请求停止的 Unix 毫秒时间，未发生时可省略。
+- `versions`、`preflight`、`before`、`after`、`changes` 按 RA、DEC 排列。位置为 `{count,at}`。`changes` 沿用位置比较字段，含 `deltaCounts`、`intervalMs`、`deltaArcsec` 及区间平均值。缺值或无法比较时为 null。`positionIssue` 为 before 或 after 时指出读数失败阶段。后读失败保留已取得的回执与样本。
+- `result.attempted` 表示已开始尝试写非零帧。`startAck`、`raZeroAck`、`decZeroAck` 分别记录匹配结果。`startAt`、`zeroAt`、`endAt` 为开始启动写入、开始首轴零速写入及驱动结束的 Unix 毫秒时间。`commandIntervalMs` 用单调时钟计算前两者的间隔。`trace` 记录本轮实收发的 `{at,direction,hex}`，方向为 tx、echo、rx，时间为发送前或收到帧末字节时的 Unix 毫秒。按实际字节保留异常和残帧，回显须通过单独的协议校验。
+- `communication` 以两轴版本回复标记 both_replied 或 unconfirmed。`acknowledgements` 为 not_sent、confirmed 或 unconfirmed，后两项针对启动和双轴零速。`encoder` 针对本次点动轴，取 changed、unchanged 或 unknown。`motion` 始终为 UNKNOWN。用户导出 `scenario=jog_once` 时附带 `observation.movement` 和 `observation.stop`，均来自现场手动选择，默认 unknown。详见[报文与时序](PROTOCOL.md#v065-档位与位置)。

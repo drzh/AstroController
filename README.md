@@ -1,19 +1,17 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.4
+# AstroController v0.6.5
 
-**Android Jog can move a physical CG-5.** The fixed rate and actual stop behavior have not been verified on this mount. Use it only at the mount with immediate access to the power switch. Wireless loss can leave a motor running.
+**Android Jog is the only APK needed for this release.** Install the same-signed update over Jog v0.6.4. Use only the verified CG-5, custom AUX adapter and SkyPortal setup. Wireless loss can leave a motor running. Stay next to the power switch. The UI starts in Chinese. Tap **EN** for English.
 
-Android Inspect can make a **single, manually confirmed read** of motor versions and axis positions on a CG-5 with SkyPortal WiFi. One scan on a Retroid Pocket 3 returned both axis positions and both firmware versions. **Zero Check** is a separate Android test that sends manual zero-rate commands to this specific CG-5. A reply cannot establish that the mount has stopped. The UI starts in Chinese. Choose **EN** to switch to English. Each app remembers its own preference.
+| App | Build or startup | Purpose |
+|---|---|---|
+| Jog | `dist/AstroController-jog-debug.apk` | Single-axis rates 1–9, both positions, stops and test logs |
+| Inspect | `--real` or Android Inspect | Offline diagnostics on desktop. Existing Android installs allow manually confirmed reads |
+| Zero Check | Android Zero Check | Standalone manual zero test for both axes |
+| Demo | `--demo` or Android Demo | Simulated gamepad, tracking and calibration |
 
-| App | Android debug build | Desktop flag | Purpose |
-|---|---|---|---|
-| Jog | `dist/AstroController-jog-debug.apk` | — | One low-speed RA or DEC jog per confirmation. No tracking control. |
-| Inspect | `dist/AstroController-inspect-debug.apk` | `--real` | Profiles, offline tests, position comparison and logs. Hardware reads are Android only. |
-| Zero Check | `dist/AstroController-stopcheck-debug.apk` | — | One manual zero per axis after confirmation and two firmware checks. No tracking commands. |
-| Demo | `dist/AstroController-demo-debug.apk` | `--demo` | Gamepad, touch, simulated tracking and calibration |
-
-All four APKs can coexist. To keep settings, update each installed v0.6.3 app with its corresponding same-signed APK. See [Android setup](docs/ANDROID.md). This workspace keeps previous builds in `dist/v0.6.3/`. On desktop, run one command from the project root and open the local URL shown.
+For field testing see [Android setup](docs/ANDROID.md). To use the desktop app, run one command from the project root and open the local URL shown.
 
 ```bash
 ./dist/astrocontroller --real
@@ -25,19 +23,11 @@ All four APKs can coexist. To keep settings, update each installed v0.6.3 app wi
 
 ## Real manual control on Android
 
-Install [Jog](docs/jog-locked.png) separately. Demo is still simulated, Inspect still reads only and Zero Check is still limited to manual zeros. No app sets or clears physical tracking. v0.6.3 testing has ended without a device comparison result.
-
-1. Use only the verified CG-5, adapter and SkyPortal setup. With the telescope tube and counterweights removed, check cable and axis clearance. Stay next to the power switch. Confirm the mount is stationary and tracking is off. Close all other controller apps and check your own hotspot.
-2. Tap **Prepare jog** and complete the [on-site checklist](docs/jog-confirm.png). The app verifies both MC 5.07 versions and both manual zero replies. Wait for [Ready to jog](docs/jog-ready.png).
-3. Within 15 seconds, hold **one** on-screen arrow, or hold L2 first and then press one D-pad direction. Left and right request RA− and RA+. Up and down request DEC+ and DEC−. The signs denote command directions. The app rechecks the selected MC before sending the fixed rate 1 command. Use a brief press for the first trial.
-4. Release to request manual zero, or use **STOP JOG** or B. The app attempts zero on the active axis first and then the other. The 2-second command limit and 500 ms input watchdog depend on a working connection. **Cut physical power immediately if motion continues unexpectedly or stop is uncertain.** An acknowledgment cannot establish a mechanical stop.
-5. Check the mount directly. A failed start or stop reply after a move attempt [locks out this session](docs/jog-fault.png). Do not repeat a failed trial. Save **Log → Share log** and record the physical direction and stop separately. See [protocol evidence](docs/PROTOCOL.md#v064-单轴点动) and [safety limits](docs/SAFETY.md).
-
-## Check the installed version
-
-All four apps show **v0.6.4** beside the logo before the local session starts. In Android Inspect the built-in CG-5 profile should show **CG-5 only** and an enabled **Read mount** button, even with Wi-Fi off. See the [expected startup screen](docs/inspect-ready.png). Wi-Fi is checked only after you confirm a read.
-
-If Inspect startup fails, the footer identifies the step. **Retry startup** only reopens the local session. The older “Hardware unavailable” message could appear when a WebView failed to populate the profile list. Desktop Inspect continues to support offline tests only.
+1. Check the version beside the logo in [Jog v0.6.5](docs/jog-locked.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
+3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Tracking control is disabled.
+4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).
+5. Jog reads both final positions after the zero replies. Open [Results & log](docs/jog-report.png), check communication, acknowledgments and encoder counts, record physical movement and stopping by sight, then share the JSON. [Acceptance](docs/ACCEPTANCE.md#v065-jog-验收) · [Protocol evidence](docs/PROTOCOL.md#v065-档位与位置) · [Safety limits](docs/SAFETY.md)
 
 ## Keep the screen on
 

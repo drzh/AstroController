@@ -21,7 +21,11 @@ func fixture(context.Context) (net.Conn, error) {
 	go func() {
 		defer p.Close()
 		r := bufio.NewReader(p)
-		for step := 0; ; step++ {
+		moving := false
+		zeroStep := 0
+		positions := 0
+		axis := byte(0)
+		for {
 			f, err := protocol.ReadStrict(r)
 			if err != nil {
 				return
@@ -31,8 +35,37 @@ func fixture(context.Context) (net.Conn, error) {
 			if f.Command == protocol.Version {
 				data = []byte{5, 7}
 			}
-			if step == 6 && os.Args[2] == "fault" {
-				return
+			switch f.Command {
+			case 0x06, 0x07:
+				if len(f.Data) != 3 || f.Data[0] != 0 || f.Data[1] != 0 || f.Data[2] != 0 {
+					return
+				}
+				zeroStep++
+				if os.Args[2] == "lost_zero" && zeroStep == 1 {
+					return
+				}
+			case protocol.Position:
+				positions++
+				data = []byte{0xff, 0xff, 0xfe}
+				if zeroStep == 2 && positions == 5 && os.Args[2] == "drift" {
+					data = []byte{0, 0, 4}
+				}
+				if moving && f.To == axis {
+					switch os.Args[2] {
+					case "post_failure":
+						return
+					case "unchanged":
+					default:
+						data = []byte{0, 0, 3}
+					}
+				}
+			case 0x24, 0x25:
+				if f.Data[0] > 0 {
+					moving = true
+					axis = f.To
+				} else if moving && os.Args[2] == "fault" {
+					return
+				}
 			}
 			ack, _ := (protocol.Frame{From: f.To, To: f.From, Command: f.Command, Data: data}).Encode()
 			if _, err := p.Write(append(req, ack...)); err != nil {

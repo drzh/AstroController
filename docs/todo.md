@@ -2,8 +2,28 @@
 - repo dir:/home/celaeno/script/AstroController/
 
 # Task
-- android ui should be more compact
-    - the tracking rate can be a dropdown menu instead of four buttons
-    - the physical buttons not working
-    - add an option to enable/disable manually move the motor during tracking, default is enabled
-- develop the next version
+AstroController v0.6.4 实机验收反馈：
+
+- 硬件：Celestron CG-5 + 自制 AUX 转接器 + SkyPortal Wi-Fi + Retroid。
+- SkyPortal 地址：1.2.3.4:2000。
+- RA、DEC 电机固件均显示为 5.07。
+- RA+、DEC+ 点动测试均未观察到机械运动。
+- 软件显示两轴零速命令已收到回执。
+- 当前固定1档、单轴、最长2秒的测试条件可能导致运动幅度过小，无法肉眼识别。
+- 此前官方 SkyPortal App 已成功控制相同硬件的四个方向运动。
+
+请开发 v0.6.5：
+
+1. 分析当前点动指令、速度参数及停止指令发送时序。
+2. 对照此前采集的官方 SkyPortal PCAP，验证 AUX 指令格式。
+3. 增加1～9档速度选择，实机测试建议从6档开始。
+4. 暂时保留单轴的安全限制。把时长限制从2秒延长到10秒.
+5. 在点动前后读取电机位置（MC_GET_POSITION），计算原始位置差值。
+6. 把现场确认改为一个单选框，在所有检查项目下面
+6. 增加完整 TX/RX HEX、时间戳、命令回执及位置变化日志。
+7. 保留双轴零速停止、紧急停止和异常处理机制。
+8. 区分通信成功、指令回执成功、编码器位置变化及实际机械运动四种验收状态。
+9. 之前计划的在该版应该实现的功能
+10. 如果jog已经可以完成所有测试，不必开发其他的apk，保留jog即可。
+
+不要仅凭命令回执判定实机运动成功。更新测试文档及验收标准。

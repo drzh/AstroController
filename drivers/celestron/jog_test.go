@@ -32,7 +32,7 @@ func TestJogWireOrder(t *testing.T) {
 				}
 				result := make(chan mount.JogResult, 1)
 				go func() {
-					result <- celestron.JogOnce(client, direction.axis, direction.positive, release, func() { close(active) })
+					result <- celestron.JogOnce(client, direction.axis, direction.positive, 1, release, func() { close(active) })
 					client.Close()
 				}()
 				read := func(tx string) {
@@ -110,6 +110,38 @@ func TestJogWireOrder(t *testing.T) {
 					t.Fatal(out)
 				}
 			})
+		}
+	}
+}
+
+func TestJogRates(t *testing.T) {
+	// Rate 5 is transcribed verbatim from stream 5, packets 235, 258, 302 and 345.
+	captured := []string{"3b0420102505a2", "3b0420102405a3", "3b0420112405a2", "3b0420112505a1"}
+	for i, raw := range captured {
+		for rate := 0; rate <= 10; rate++ {
+			client, peer := net.Pipe()
+			peer.SetDeadline(time.Now().Add(time.Second))
+			end := make(chan mount.JogResult, 1)
+			go func() {
+				end <- celestron.JogOnce(client, mount.Axis(i/2), i == 1 || i == 2, rate, make(chan struct{}), func() {})
+				client.Close()
+			}()
+			b := make([]byte, 7)
+			n, err := io.ReadFull(peer, b)
+			peer.Close()
+			result := <-end
+			if rate == 0 || rate == 10 {
+				if err != io.EOF || n != 0 || result.Attempted {
+					t.Fatal("invalid rate", rate)
+				}
+				continue
+			}
+			want, _ := hex.DecodeString(raw)
+			want[5] = byte(rate)
+			want[6] += 5 - byte(rate)
+			if err != nil || !result.Attempted || string(b) != string(want) {
+				t.Fatalf("rate %d got %x, want %x", rate, b, want)
+			}
 		}
 	}
 }

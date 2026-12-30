@@ -32,6 +32,32 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(data["manualZeroRequests"], [{"packet": 44, "axis": "ra"}])
         self.assertEqual([r["zero"] for r in data["trackingRequests"]], [False, True])
 
+    def test_jog_frames_preserve_order_and_time(self):
+        data = summarize([
+            row(235, "78.036421", 1, "3b0420102505a2", True),
+            row(237, "78.074141", 1, "3b0420102505a2"),
+            row(238, "78.093026", 8, "3b0410202501a6"),
+        ])
+        self.assertEqual([r["direction"] for r in data["jogFrames"]], ["tx", "echo", "rx"])
+        self.assertEqual(data["jogFrames"][0]["ms"], 78036.421)
+        self.assertEqual(data["jogFrames"][2]["hex"], "3b0410202501a6")
+        self.assertEqual(data["manualZeroRequests"], [])
+        self.assertEqual(data["motion"], "UNKNOWN")
+
+    def test_rate_ack_requires_ordered_echo(self):
+        start, reply = "3b06201006003bb7d2", "3b0410200601c5"
+        for wire, expected in [(start + reply, True), (reply, False), (start, False),
+                               (start + "3b0411200701c3", False)]:
+            audit = summarize([row(369, "89.014680", 1, start, True),
+                               row(371, "89.034045", 1, wire)])
+            req = audit["trackingRequests"][0]
+            self.assertEqual(req["ack"], expected)
+            self.assertFalse(req["zero"])
+            if expected:
+                self.assertEqual(req["elapsedMs"], 19.365)
+        audit = summarize([row(1, 1, 1, start + start, True), row(2, 2, 1, start + reply)])
+        self.assertFalse(any(r["ack"] for r in audit["trackingRequests"]))
+
     def test_invalid_capture(self):
         for seq, payload in [(1, "3b"), (1, "3b0420102400a9"), (9, "3b0420102400a8")]:
             with self.assertRaises(ValueError):

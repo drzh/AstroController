@@ -1,14 +1,110 @@
 package drivers
 
 import (
+	"context"
+	"encoding/hex"
+	"net"
+	"sync"
+	"time"
+
 	"astrocontroller/core/mount"
+	"astrocontroller/core/protocol"
 	"astrocontroller/drivers/celestron"
 )
 
-// The two version and zero checks reuse the exact Zero Check parser.
-type JogLink struct{ ZeroProbe }
-
-func (link JogLink) Jog(axis mount.Axis, positive bool, release <-chan struct{}, started func()) mount.JogResult {
-	return celestron.JogOnce(link.Conn, axis, positive, release, started)
+type JogLink struct {
+	ZeroProbe
+	stream *jogStream
 }
-func (link JogLink) Close() { link.Conn.Close() }
+
+func NewJogLink(conn net.Conn) *JogLink {
+	stream := &jogStream{Conn: conn}
+	return &JogLink{ZeroProbe: ZeroProbe{Conn: stream}, stream: stream}
+}
+
+func (link *JogLink) TrackingZero(ctx context.Context, axis mount.Axis) error {
+	return celestron.TrackingZero(ctx, link.Conn, protocol.RA+byte(axis))
+}
+
+func (link *JogLink) Position(ctx context.Context, axis mount.Axis) (uint32, error) {
+	return celestron.JogPosition(ctx, link.Conn, protocol.RA+byte(axis))
+}
+
+func (link *JogLink) Jog(axis mount.Axis, positive bool, rate int, release <-chan struct{}, started func()) mount.JogResult {
+	return celestron.JogOnce(link.Conn, axis, positive, rate, release, started)
+}
+
+func (link *JogLink) Close() { link.Conn.Close() }
+
+// Record bytes at the socket boundary, including bad replies. A release can
+// write zero while the start ACK is being read. Never lock across network I/O.
+type jogStream struct {
+	net.Conn
+	mu      sync.Mutex
+	frames  []mount.JogFrame
+	pending []byte
+	lastRX  int64
+}
+
+func (s *jogStream) add(at int64, direction string, b []byte) {
+	s.frames = append(s.frames, mount.JogFrame{At: at, Direction: direction, Hex: hex.EncodeToString(b)})
+}
+
+func (s *jogStream) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	index := len(s.frames)
+	s.add(time.Now().UnixMilli(), "tx", b)
+	s.mu.Unlock()
+	n, err := s.Conn.Write(b)
+	if n < len(b) {
+		s.mu.Lock()
+		if n == 0 {
+			s.frames = append(s.frames[:index], s.frames[index+1:]...)
+		} else {
+			s.frames[index].Hex = hex.EncodeToString(b[:n])
+		}
+		s.mu.Unlock()
+	}
+	return n, err
+}
+
+func (s *jogStream) Read(b []byte) (int, error) {
+	n, err := s.Conn.Read(b)
+	if n == 0 {
+		return n, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastRX = time.Now().UnixMilli()
+	s.pending = append(s.pending, b[:n]...)
+	// Preserve split and coalesced frames. This is only a log, the strict
+	// protocol reader separately validates checksum, ordering and identity.
+	for len(s.pending) >= 2 {
+		size := int(s.pending[1]) + 3
+		if s.pending[0] != 0x3b || size < 6 || size > 35 {
+			s.add(s.lastRX, "rx", s.pending)
+			s.pending = nil
+			break
+		}
+		if len(s.pending) < size {
+			break
+		}
+		direction := "rx"
+		if s.pending[2] == protocol.App {
+			direction = "echo"
+		}
+		s.add(s.lastRX, direction, s.pending[:size])
+		s.pending = s.pending[size:]
+	}
+	return n, err
+}
+
+// Called after the last exchange, when the reader and writer have returned.
+func (link *JogLink) Frames() []mount.JogFrame {
+	s := link.stream
+	if len(s.pending) > 0 {
+		s.add(s.lastRX, "rx", s.pending)
+		s.pending = nil
+	}
+	return s.frames
+}

@@ -9,32 +9,47 @@ import (
 )
 
 const jogReadyWindow = 15 * time.Second
+const zeroObservationWindow = 5 * time.Second
 
 type OpenJog func(context.Context) (mount.JogDevice, error)
 
 type JogInput struct {
-	Action       string `json:"action"`
-	Generation   uint64 `json:"generation"`
-	Seq          uint64 `json:"seq"`
-	SentAt       int64  `json:"sentAt"`
-	Direction    string `json:"direction"`
-	Clear        bool   `json:"clear"`
-	Power        bool   `json:"power"`
-	Exclusive    bool   `json:"exclusive"`
-	Stationary   bool   `json:"stationary"`
-	AcceptMotion bool   `json:"acceptMotion"`
+	AcceptTrackingZero bool   `json:"acceptTrackingZero"`
+	Rate               int    `json:"rate"`
+	Action             string `json:"action"`
+	Generation         uint64 `json:"generation"`
+	Seq                uint64 `json:"seq"`
+	SentAt             int64  `json:"sentAt"`
+	Direction          string `json:"direction"`
+	Clear              bool   `json:"clear"`
+	Power              bool   `json:"power"`
+	Exclusive          bool   `json:"exclusive"`
+	Stationary         bool   `json:"stationary"`
+	AcceptMotion       bool   `json:"acceptMotion"`
 }
 
 type JogState struct {
-	Generation  uint64          `json:"generation"`
-	Phase       string          `json:"phase"`
-	Motion      string          `json:"motion"`
-	Reason      string          `json:"reason,omitempty"`
-	Direction   string          `json:"direction,omitempty"`
-	Versions    [2]string       `json:"versions"`
-	Preflight   [2]bool         `json:"preflight"`
-	RemainingMS int64           `json:"remainingMs"`
-	Result      mount.JogResult `json:"result"`
+	TrackingZero    bool                  `json:"trackingZero,omitempty"`
+	ZeroAttempted   [2]bool               `json:"trackingZeroAttempted"`
+	ZeroAck         [2]bool               `json:"trackingZeroAck"`
+	FollowUp        [2]*mount.JogPosition `json:"followUp"`
+	Rate            int                   `json:"rate"`
+	ArmedAt         int64                 `json:"armedAt,omitempty"`
+	PressedAt       int64                 `json:"pressedAt,omitempty"`
+	StopRequestedAt int64                 `json:"stopRequestedAt,omitempty"`
+	Before          [2]*mount.JogPosition `json:"before"`
+	After           [2]*mount.JogPosition `json:"after"`
+	PositionIssue   string                `json:"positionIssue,omitempty"`
+	Trace           *[]mount.JogFrame     `json:"trace,omitempty"`
+	Generation      uint64                `json:"generation"`
+	Phase           string                `json:"phase"`
+	Motion          string                `json:"motion"`
+	Reason          string                `json:"reason,omitempty"`
+	Direction       string                `json:"direction,omitempty"`
+	Versions        [2]string             `json:"versions"`
+	Preflight       [2]bool               `json:"preflight"`
+	RemainingMS     int64                 `json:"remainingMs"`
+	Result          mount.JogResult       `json:"result"`
 }
 
 type jogControl struct {
@@ -52,7 +67,7 @@ type jogRun struct {
 
 var ErrJog = errors.New("jog rejected")
 
-// NewJog exposes no simulator, calibration, tracking or arbitrary rate.
+// NewJog permits a bounded manual jog or the separate tracking-zero diagnostic.
 func NewJog(now Clock, open OpenJog) *Supervisor {
 	return &Supervisor{now: now, jog: &jogControl{open: open, state: JogState{Phase: "locked", Motion: "UNKNOWN", Generation: 1}}}
 }
@@ -61,7 +76,7 @@ func (s *Supervisor) JogStatus() JogState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.jog.state
-	if st.Phase == "ready" || st.Phase == "starting" || st.Phase == "held" {
+	if st.Phase == "observing" || st.Phase == "ready" || st.Phase == "starting" || st.Phase == "held" {
 		st.RemainingMS = max(0, s.limit.Sub(s.now()).Milliseconds())
 	}
 	return st
@@ -78,14 +93,21 @@ func (s *Supervisor) haltJogLocked(reason string) {
 		}
 		return
 	}
+	if j.state.Phase == "measuring" && !j.state.TrackingZero {
+		if reason == "closed" {
+			j.run.cancel()
+		}
+		return
+	}
 	if j.state.Phase == "stopping" {
 		return
 	}
+	j.state.StopRequestedAt = s.now().UnixMilli()
 	j.state.Phase = "stopping"
 	j.state.Reason = reason
 	j.state.Generation++
 	close(j.run.stop)
-	j.run.cancel() // cancels only the checks, never an in-flight zero
+	j.run.cancel() // Manual stop writes run independently of this context.
 }
 
 func (s *Supervisor) HaltJog(reason string) {
@@ -109,6 +131,11 @@ func (s *Supervisor) CloseJog() {
 
 func (s *Supervisor) expireJogLocked(at time.Time) {
 	switch s.jog.state.Phase {
+	case "observing":
+		if !at.Before(s.limit) {
+			s.jog.state.Phase = "sampling"
+			close(s.jog.run.begin)
+		}
 	case "ready":
 		if !at.Before(s.limit) {
 			s.haltJogLocked("expired")
@@ -137,22 +164,26 @@ func (s *Supervisor) JogInput(in JogInput) error {
 		s.haltJogLocked("stale")
 		return ErrJog
 	}
-	if in.Action == "arm" && j.run == nil && j.state.Phase != "fault" && in.Clear && in.Exclusive && in.Stationary && in.Power && in.AcceptMotion && in.Direction == "" {
+	confirmed := in.Clear && in.Exclusive && in.Stationary && in.Power
+	manual := in.Action == "arm" && in.AcceptMotion && !in.AcceptTrackingZero && in.Rate >= 1 && in.Rate <= 9
+	trackingZero := in.Action == "tracking_zero" && in.AcceptTrackingZero && !in.AcceptMotion && in.Rate == 0
+	if (manual || trackingZero) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
 		ctx, cancel := context.WithCancel(context.Background())
 		run := &jogRun{begin: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{}), last: in.Seq, cancel: cancel}
-		j.state = JogState{Phase: "checking", Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
+		j.state = JogState{Phase: "checking", TrackingZero: trackingZero, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
-		go s.jogWorker(ctx, run)
+		go s.jogWorker(ctx, run, trackingZero)
 		go s.jogWatch(run)
 		return nil
 	}
 	valid := in.Direction == "ra+" || in.Direction == "ra-" || in.Direction == "dec+" || in.Direction == "dec-"
-	if j.run != nil && in.Seq > j.run.last && valid {
+	if j.run != nil && !j.state.TrackingZero && !in.AcceptTrackingZero && in.Seq > j.run.last && valid && in.Rate == 0 && !in.AcceptMotion {
 		j.run.last = in.Seq
 		if in.Action == "start" && j.state.Phase == "ready" {
 			j.state.Phase = "starting"
 			j.state.Direction = in.Direction
-			s.limit = now.Add(Limit)
+			j.state.PressedAt = in.SentAt
+			s.limit = now.Add(mount.JogLimit - age)
 			s.deadline = now.Add(Lease - age)
 			close(j.run.begin)
 			return nil
@@ -186,10 +217,16 @@ func (s *Supervisor) jogWatch(run *jogRun) {
 	}
 }
 
-func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
-	ctx, finishChecks := context.WithTimeout(lifetime, 7*time.Second)
+func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZero bool) {
+	budget := 13 * time.Second
+	if trackingZero {
+		// Dial, two versions, six positions, two replies and the observation interval.
+		budget = 34 * time.Second
+	}
+	ctx, finishChecks := context.WithTimeout(lifetime, budget)
 	defer finishChecks()
 	var result mount.JogResult
+	var frames []mount.JogFrame
 	reason := "connect_failed"
 	defer func() {
 		run.cancel()
@@ -197,11 +234,21 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
 		defer s.mu.Unlock()
 		j := s.jog
 		j.state.Result = result
+		if frames != nil {
+			j.state.Trace = &frames
+		}
 		j.state.Generation++
 		if j.state.Reason == "" {
 			j.state.Reason = reason
 		}
 		switch {
+		case trackingZero && j.state.ZeroAttempted[mount.RA]:
+			if j.state.ZeroAck[mount.RA] && j.state.ZeroAck[mount.DEC] {
+				j.state.Phase = "done"
+			} else {
+				j.state.Phase = "fault"
+				j.state.Reason = "tracking_zero_unconfirmed"
+			}
 		case result.Attempted && (!result.StartAck || !result.RA || !result.DEC):
 			j.state.Phase = "fault"
 			j.state.Reason = "unconfirmed"
@@ -217,7 +264,10 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
 	if err != nil {
 		return
 	}
-	defer dev.Close()
+	defer func() {
+		dev.Close()
+		frames = dev.Frames()
+	}()
 	for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
 		if ctx.Err() != nil {
 			return
@@ -235,6 +285,10 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
 			return
 		}
 	}
+	if trackingZero {
+		reason = s.checkTrackingZero(ctx, run, dev)
+		return
+	}
 	for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
 		if ctx.Err() != nil {
 			return
@@ -247,8 +301,13 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
 		s.jog.state.Preflight[axis] = true
 		s.mu.Unlock()
 	}
+	if !s.readPositions(ctx, dev, beforeZero, mount.RA) {
+		reason = "position_failed"
+		return
+	}
+	finishChecks()
 	s.mu.Lock()
-	if ctx.Err() != nil || s.jog.state.Phase != "checking" {
+	if lifetime.Err() != nil || s.jog.state.Phase != "checking" {
 		s.mu.Unlock()
 		return
 	}
@@ -268,6 +327,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
 		return
 	}
 	dir := s.jog.state.Direction
+	rate := s.jog.state.Rate
 	s.mu.Unlock()
 	axis := mount.RA
 	if dir == "dec+" || dir == "dec-" {
@@ -291,11 +351,117 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun) {
 		return
 	}
 	reason = "link"
-	result = dev.Jog(axis, dir == "ra+" || dir == "dec+", run.stop, func() {
+	result = dev.Jog(axis, dir == "ra+" || dir == "dec+", rate, run.stop, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.jog.state.Phase == "starting" {
 			s.jog.state.Phase = "held"
 		}
 	})
+	if !result.Attempted || !result.StartAck || !result.RA || !result.DEC {
+		return
+	}
+
+	// Release cancels the preflight context. Post-stop reads have a separate
+	// lifetime and start only once both zero ACKs are confirmed.
+	s.mu.Lock()
+	if s.jog.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.haltJogLocked("link")
+	post, cancelPost := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancelPost()
+	run.cancel = cancelPost
+	s.jog.state.Phase = "measuring"
+	s.jog.state.Result = result
+	s.mu.Unlock()
+	s.readPositions(post, dev, afterZero, axis)
+}
+
+type sampleStage string
+
+const (
+	beforeZero sampleStage = "before"
+	afterZero  sampleStage = "after"
+	followUp   sampleStage = "followUp"
+)
+
+func (s *Supervisor) readPositions(ctx context.Context, dev mount.JogDevice, stage sampleStage, first mount.Axis) bool {
+	// Read the selected motor first after stopping. A failed query ends the
+	// exchange. Never reuse unmatched bytes as the other motor's sample.
+	for _, axis := range []mount.Axis{first, mount.RA + mount.DEC - first} {
+		count, err := dev.Position(ctx, axis)
+		now := s.now()
+		s.mu.Lock()
+		st := &s.jog.state
+		if err != nil || ctx.Err() != nil {
+			st.PositionIssue = string(stage)
+			s.mu.Unlock()
+			return false
+		}
+		sample := &mount.JogPosition{Count: count, At: now.UnixMilli(), Received: now}
+		switch stage {
+		case beforeZero:
+			st.Before[axis] = sample
+		case afterZero:
+			st.After[axis] = sample
+		case followUp:
+			st.FollowUp[axis] = sample
+		}
+		s.mu.Unlock()
+	}
+	return true
+}
+
+// The zero-only workflow never arms manual controls or issues a nonzero rate.
+// Interruptions close the current exchange and invalidate the remaining steps.
+func (s *Supervisor) checkTrackingZero(ctx context.Context, run *jogRun, dev mount.JogDevice) string {
+	if !s.readPositions(ctx, dev, beforeZero, mount.RA) {
+		return "position_failed"
+	}
+	for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
+		s.mu.Lock()
+		if ctx.Err() != nil {
+			s.mu.Unlock()
+			return "cancelled"
+		}
+		s.jog.state.Phase = "zeroing"
+		s.jog.state.ZeroAttempted[axis] = true
+		s.mu.Unlock()
+		if dev.TrackingZero(ctx, axis) != nil {
+			return "tracking_zero_unconfirmed"
+		}
+		s.mu.Lock()
+		s.jog.state.ZeroAck[axis] = true
+		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	if ctx.Err() != nil {
+		s.mu.Unlock()
+		return "cancelled"
+	}
+	s.jog.state.Phase = "measuring"
+	s.mu.Unlock()
+	if !s.readPositions(ctx, dev, afterZero, mount.RA) {
+		return "position_failed"
+	}
+
+	s.mu.Lock()
+	if ctx.Err() != nil {
+		s.mu.Unlock()
+		return "cancelled"
+	}
+	s.jog.state.Phase = "observing"
+	s.limit = s.now().Add(zeroObservationWindow)
+	s.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return "cancelled"
+	case <-run.begin:
+	}
+	if !s.readPositions(ctx, dev, followUp, mount.RA) {
+		return "position_failed"
+	}
+	return "sampled"
 }

@@ -63,3 +63,48 @@ pre{padding:8px;background:var(--bg);max-height:50vh;overflow:auto;user-select:t
  #stop{min-height:2.5em}
 }
 @media(max-width:560px){header{flex-wrap:wrap}.panels{grid-template-columns:1fr}.pad button{min-height:40px}}
+
+#rates{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
+#rates button{padding:.4em 0;font-size:1.08em;min-width:0}
+#rates [aria-pressed="true"]{background:var(--act);color:var(--ink);opacity:1;border-color:var(--act)}
+#roundRate,#rateLabel,#verify label,summary{color:var(--act)}
+#conditions{margin:0;padding-left:1.6em;line-height:1.6}
+#verify label{background:var(--surface);border-radius:8px;padding:.6em;font-weight:bold}
+#details[open]{grid-template-columns:minmax(0,1fr)}
+#evidence{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#evidence div{display:grid;gap:.3em;background:var(--surface);border-radius:7px;padding:.5em}
+#evidence span,th,.observations span{color:var(--muted);font-size:.92em}
+table{width:100%;text-align:right;border-collapse:collapse}
+td,th{padding:.25em .6em;border-bottom:1px solid var(--line)}
+td:first-child,th:first-child{text-align:left}
+.observations{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap}
+select{border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;padding:.35em;border-radius:6px}
+summary{cursor:pointer;padding:.3em}
+#log{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-height:420px){
+ #rates button{padding:.28em 0}
+ #conditions{line-height:1.4}
+ #verify label{padding:.42em}
+ #details[open]{gap:5px}
+}
+
+[hidden]{display:none!important}
+#switchMode{border-color:var(--act);color:var(--act)}
+#zeroPanel{display:flex;flex-direction:column;justify-content:space-between;gap:.4em}
+#zeroPanel h2,#reportMessage{color:var(--act)}
+#zeroPanel span{color:var(--muted);font-size:.9em}
+#zeroPanel th,#zeroPanel td{padding:.25em .3em}
+#zeroPanel td{font-variant-numeric:tabular-nums}
+#zeroPanel output{color:var(--text)}
+#zeroPanel .boards{gap:.25em}
+#zeroPanel p{font-size:.91em}
+#zeroPanel output,#zeroPanel td{white-space:nowrap}
+#details[open]>.row:first-child{position:sticky;top:0;background:var(--sheet)}
+#details.fallback{position:fixed;z-index:2;top:50%;transform:translateY(-50%);margin:0 auto;box-shadow:0 0 0 100vmax #000c}
+body.fallback main{pointer-events:none}
+@media(max-width:690px){
+ header{gap:4px}
+ header button{padding:5px}
+ .badge{padding:.3em}
+ #zeroPanel{font-size:.94em}
+}

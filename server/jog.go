@@ -13,6 +13,7 @@ import (
 	"astrocontroller/core/safety"
 	"astrocontroller/core/transport"
 	"astrocontroller/drivers"
+	"astrocontroller/drivers/celestron"
 	"astrocontroller/web"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -41,7 +42,7 @@ func NewJog(port, path string, open transport.Open) (*Server, error) {
 		if err != nil {
 			return nil, err
 		}
-		return drivers.JogLink{ZeroProbe: drivers.ZeroProbe{Conn: c}}, nil
+		return drivers.NewJogLink(c), nil
 	})
 	return app, nil
 }
@@ -50,6 +51,72 @@ func (s *Server) InterruptJog() {
 	if s.inspect != nil && s.inspect.jog != nil {
 		s.inspect.jog.HaltJog("interrupt")
 	}
+}
+
+type jogReport struct {
+	PostChanges [2]*celestron.PositionChange `json:"postChanges"`
+	safety.JogState
+	Communication    string                       `json:"communication"`
+	Acknowledgements string                       `json:"acknowledgements"`
+	Encoder          string                       `json:"encoder"`
+	Changes          [2]*celestron.PositionChange `json:"changes"`
+}
+
+func describeJog(st safety.JogState) jogReport {
+	report := jogReport{JogState: st, Communication: "unconfirmed", Acknowledgements: "not_sent", Encoder: "unknown"}
+	if st.Versions[0] != "" && st.Versions[1] != "" {
+		report.Communication = "both_replied"
+	}
+	if st.Result.Attempted {
+		report.Acknowledgements = "unconfirmed"
+		if st.Result.StartAck && st.Result.RA && st.Result.DEC {
+			report.Acknowledgements = "confirmed"
+		}
+	}
+	for axis, before := range st.Before {
+		report.Changes[axis] = jogDelta(before, st.After[axis])
+	}
+	if st.TrackingZero {
+		if st.ZeroAttempted[mount.RA] {
+			report.Acknowledgements = "unconfirmed"
+			if st.ZeroAck[mount.RA] && st.ZeroAck[mount.DEC] {
+				report.Acknowledgements = "confirmed"
+			}
+		}
+		for axis, after := range st.After {
+			report.PostChanges[axis] = jogDelta(after, st.FollowUp[axis])
+		}
+		ra, dec := report.PostChanges[mount.RA], report.PostChanges[mount.DEC]
+		if ra != nil && dec != nil {
+			report.Encoder = "unchanged"
+			if ra.DeltaCounts != 0 || dec.DeltaCounts != 0 {
+				report.Encoder = "changed"
+			}
+		}
+		return report
+	}
+	axis := mount.RA
+	if st.Direction == "dec-" || st.Direction == "dec+" {
+		axis = mount.DEC
+	}
+	if d := report.Changes[axis]; d != nil {
+		report.Encoder = "unchanged"
+		if d.DeltaCounts != 0 {
+			report.Encoder = "changed"
+		}
+	}
+	return report
+}
+
+func jogDelta(first, last *mount.JogPosition) *celestron.PositionChange {
+	if first == nil || last == nil {
+		return nil
+	}
+	change, ok := celestron.ComparePositions(first.Count, last.Count, last.Received.Sub(first.Received))
+	if !ok {
+		return nil
+	}
+	return &change
 }
 
 func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
@@ -83,7 +150,7 @@ func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 		st := x.jog.JogStatus()
 		if st != old {
 			writeCtx, stop := context.WithTimeout(ctx, 400*time.Millisecond)
-			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": st, "appVersion": Version})
+			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": describeJog(st), "appVersion": Version})
 			stop()
 			if err != nil {
 				return

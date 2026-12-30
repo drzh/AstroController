@@ -10,12 +10,13 @@ import (
 )
 
 type testJogDevice struct {
-	versionCalls, zeros, moves int
-	fail                       string
-	axis                       mount.Axis
-	positive                   bool
-	fresh                      chan struct{}
-	closed                     bool
+	versionCalls, zeros, moves, rate int
+	positions                        []mount.Axis
+	fail                             string
+	axis                             mount.Axis
+	positive                         bool
+	fresh                            chan struct{}
+	closed                           bool
 }
 
 func (d *testJogDevice) Version(ctx context.Context, a mount.Axis) (string, error) {
@@ -37,8 +38,25 @@ func (d *testJogDevice) ManualZero(ctx context.Context, a mount.Axis) error {
 	}
 	return nil
 }
-func (d *testJogDevice) Jog(a mount.Axis, b bool, stop <-chan struct{}, started func()) mount.JogResult {
+func (d *testJogDevice) TrackingZero(context.Context, mount.Axis) error {
+	panic("manual jog sent a tracking command")
+}
+func (d *testJogDevice) Frames() []mount.JogFrame { return nil }
+func (d *testJogDevice) Position(ctx context.Context, a mount.Axis) (uint32, error) {
+	d.positions = append(d.positions, a)
+	if d.fail == "baseline" || d.fail == "post" && len(d.positions) == 3 {
+		return 0, context.DeadlineExceeded
+	}
+	if d.fail == "pause_post" && len(d.positions) == 3 {
+		close(d.fresh)
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
+	return uint32(len(d.positions)), nil
+}
+func (d *testJogDevice) Jog(a mount.Axis, b bool, rate int, stop <-chan struct{}, started func()) mount.JogResult {
 	d.moves++
+	d.rate = rate
 	d.axis = a
 	d.positive = b
 	started()
@@ -60,18 +78,18 @@ func waitJog(t *testing.T, s *Supervisor, phase string) {
 }
 
 func TestJogInterlocks(t *testing.T) {
-	for _, mode := range []string{"version", "zero", "fresh", "released", "expired", "stale", "repeat", "wrong_axis", "lease", "limit", "close", "interrupt", "fault", "stop"} {
+	for _, mode := range []string{"version", "zero", "baseline", "post", "pause_post", "change_rate", "fresh", "released", "expired", "stale", "repeat", "wrong_axis", "lease", "limit", "close", "interrupt", "fault", "stop"} {
 		t.Run(mode, func(t *testing.T) {
 			var clock atomic.Int64
 			clock.Store(1798508654518)
 			dev := &testJogDevice{fail: mode, fresh: make(chan struct{})}
 			s := NewJog(func() time.Time { return time.UnixMilli(clock.Load()) }, func(context.Context) (mount.JogDevice, error) { return dev, nil })
 			defer s.CloseJog()
-			arm := JogInput{Action: "arm", Generation: 1, Seq: 1, SentAt: clock.Load(), Clear: true, Power: true, Stationary: true, Exclusive: true, AcceptMotion: true}
+			arm := JogInput{Action: "arm", Rate: 6, Generation: 1, Seq: 1, SentAt: clock.Load(), Clear: true, Power: true, Stationary: true, Exclusive: true, AcceptMotion: true}
 			if err := s.JogInput(arm); err != nil {
 				t.Fatal(err)
 			}
-			if mode == "version" || mode == "zero" {
+			if mode == "version" || mode == "zero" || mode == "baseline" {
 				waitJog(t, s, "locked")
 				if dev.moves != 0 || !dev.closed || mode == "version" && dev.zeros != 0 {
 					t.Fatal(dev)
@@ -111,6 +129,20 @@ func TestJogInterlocks(t *testing.T) {
 			switch mode {
 			case "repeat":
 				s.JogInput(in)
+			case "change_rate":
+				in.Seq++
+				in.Rate = 9
+				if s.JogInput(in) == nil {
+					t.Fatal("accepted a new rate")
+				}
+			case "pause_post":
+				s.JogInput(JogInput{Action: "release"})
+				select {
+				case <-dev.fresh:
+				case <-time.After(time.Second):
+					t.Fatal("post read never started")
+				}
+				s.CloseJog()
 			case "wrong_axis":
 				in.Seq++
 				in.Direction = "ra+"
@@ -118,7 +150,7 @@ func TestJogInterlocks(t *testing.T) {
 			case "lease":
 				clock.Add(501)
 			case "limit":
-				for range 19 {
+				for range 99 {
 					in.Seq++
 					in.SentAt = clock.Add(100)
 					if s.JogInput(in) != nil {
@@ -142,7 +174,25 @@ func TestJogInterlocks(t *testing.T) {
 			} else {
 				waitJog(t, s, "done")
 			}
-			if dev.moves != 1 || dev.zeros != 2 || dev.versionCalls != 3 || !dev.closed || dev.axis != mount.DEC || dev.positive || s.JogStatus().Motion != "UNKNOWN" {
+			st := s.JogStatus()
+			switch mode {
+			case "fault", "close":
+				if len(dev.positions) != 2 {
+					t.Fatal("read after unconfirmed zero")
+				}
+			case "post", "pause_post":
+				if st.PositionIssue != "after" || st.After[mount.DEC] != nil {
+					t.Fatal(st)
+				}
+			default:
+				if len(dev.positions) != 4 || dev.positions[2] != mount.DEC || st.After[0].Count != 4 || st.Before[0].Count != 1 {
+					t.Fatal(st)
+				}
+			}
+			if mode == "limit" && (st.Reason != "limit" || st.StopRequestedAt-st.PressedAt != 10001) {
+				t.Fatal(st)
+			}
+			if dev.rate != 6 || dev.moves != 1 || dev.zeros != 2 || dev.versionCalls != 3 || !dev.closed || dev.axis != mount.DEC || dev.positive || s.JogStatus().Motion != "UNKNOWN" {
 				t.Fatal(dev)
 			}
 			if s.JogInput(arm) == nil {
@@ -154,9 +204,9 @@ func TestJogInterlocks(t *testing.T) {
 
 func TestJogConsent(t *testing.T) {
 	now := time.UnixMilli(1798508654518)
-	for i := range 9 {
+	for i := range 12 {
 		s := NewJog(func() time.Time { return now }, nil)
-		in := JogInput{Generation: 1, Seq: 1, SentAt: now.UnixMilli(), Action: "arm", Clear: true, Exclusive: true, Stationary: true, Power: true, AcceptMotion: true}
+		in := JogInput{Generation: 1, Seq: 1, SentAt: now.UnixMilli(), Action: "arm", Rate: 6, Clear: true, Exclusive: true, Stationary: true, Power: true, AcceptMotion: true}
 		switch i {
 		case 0:
 			in.Clear = false
@@ -176,6 +226,12 @@ func TestJogConsent(t *testing.T) {
 			in.Direction = "ra+"
 		case 8:
 			in.Action = "start"
+		case 9:
+			in.Rate = 0
+		case 10:
+			in.Rate = 10
+		case 11:
+			in.Rate = -1
 		}
 		if s.JogInput(in) == nil || s.JogStatus().Phase != "locked" {
 			t.Fatal(i)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"time"
 
 	"astrocontroller/core/protocol"
 	"astrocontroller/core/transport"
@@ -17,12 +18,40 @@ func ZeroCheckVersion(ctx context.Context, c net.Conn, axis byte, record func(st
 	return checkExchange(ctx, c, protocol.Frame{From: protocol.App, To: axis, Command: protocol.Version}, record)
 }
 
-// The only write is the fixed manual zero from packets 44 and 47.
+// ManualZero uses the fixed manual zero from packets 44 and 47.
 // A matching reply does not establish a physical stop.
 func ManualZero(ctx context.Context, c net.Conn, axis byte, record func(string, []byte)) error {
 	const movePositive = 0x24
 	_, err := checkExchange(ctx, c, protocol.Frame{From: protocol.App, To: axis, Command: movePositive, Data: []byte{0}}, record)
 	return err
+}
+
+// TrackingZero is a separate diagnostic. The RA positive opcode is from
+// packet 369, with zero inferred from the AUX guide-rate documentation.
+// The DEC negative opcode and zero payload are verbatim from packet 372.
+func TrackingZero(ctx context.Context, c net.Conn, axis byte) error {
+	var command byte
+	switch axis {
+	case protocol.RA:
+		command = 0x06
+	case protocol.DEC:
+		command = 0x07
+	default:
+		return errors.New("invalid tracking axis")
+	}
+	_, err := checkExchange(ctx, c, protocol.Frame{
+		From: protocol.App, To: axis, Command: command, Data: []byte{0, 0, 0},
+	}, nil)
+	return err
+}
+
+// JogPosition rejects extra, malformed and mismatched frames before arming.
+func JogPosition(ctx context.Context, c net.Conn, axis byte) (uint32, error) {
+	b, err := checkExchange(ctx, c, protocol.Frame{From: protocol.App, To: axis, Command: protocol.Position}, nil)
+	if err != nil {
+		return 0, err
+	}
+	return Count(b), nil
 }
 
 func checkExchange(ctx context.Context, c net.Conn, request protocol.Frame, record func(string, []byte)) ([]byte, error) {
@@ -33,7 +62,15 @@ func checkExchange(ctx context.Context, c net.Conn, request protocol.Frame, reco
 	if err != nil {
 		return nil, err
 	}
-	return transport.ExchangeOnStream(ctx, c, raw, func(stream io.Reader) ([]byte, error) {
+	timeout := time.Second
+	switch request.Command {
+	case protocol.Position:
+		timeout = 3 * time.Second
+	case 0x06, 0x07:
+		// Packet 171 completes a DEC zero reply after 1.117 s.
+		timeout = 2 * time.Second
+	}
+	return transport.ExchangeWithTimeout(ctx, c, raw, timeout, func(stream io.Reader) ([]byte, error) {
 		if record != nil {
 			record("tx", raw)
 		}
@@ -54,9 +91,13 @@ func checkExchange(ctx context.Context, c net.Conn, request protocol.Frame, reco
 			return nil, err
 		}
 		if f.From != request.To || f.To != protocol.App || f.Command != request.Command || r.Buffered() != 0 {
-			return nil, errors.New("unexpected zero check reply")
+			return nil, errors.New("unexpected diagnostic reply")
 		}
-		if request.Command == protocol.Version {
+		if request.Command == protocol.Position {
+			if len(f.Data) != 3 {
+				return nil, errors.New("invalid position")
+			}
+		} else if request.Command == protocol.Version {
 			if len(f.Data) != 2 {
 				return nil, errors.New("invalid version")
 			}
