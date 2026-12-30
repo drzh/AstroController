@@ -75,6 +75,9 @@ func fixture(context.Context) (net.Conn, error) {
 				}
 			case protocol.Position:
 				positions++
+				if os.Args[2] == "lost_sample" && moving && zeroStep == 2 {
+					continue
+				}
 				data = []byte{0xff, 0xff, 0xfe}
 				if zeroStep == 2 && positions == 5 && os.Args[2] == "drift" {
 					data = []byte{0, 0, 4}
@@ -84,6 +87,10 @@ func fixture(context.Context) (net.Conn, error) {
 					case "post_failure":
 						return
 					case "timed_sidereal":
+						if zeroStep == 2 {
+							counts := math.Round(time.Since(trackingStart).Seconds() * tracking.Sidereal * (1 << 24) / 1296000)
+							tracked = (0xfffffe + uint32(counts)) & 0xffffff
+						}
 						data = []byte{byte(tracked >> 16), byte(tracked >> 8), byte(tracked)}
 					case "tracking_drift":
 						data = []byte{0, 0, byte(positions)}

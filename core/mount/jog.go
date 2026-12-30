@@ -11,6 +11,25 @@ const JogLimit = 10 * time.Second
 // within the 30 s trial. This is a host deadline, not a motor watchdog.
 const SiderealStopAfter = 30*time.Second - 100*time.Millisecond
 
+// Only reviewed stages can reach either watchdog. Zero preserves legacy 30 s requests.
+func SiderealLimit(seconds int) time.Duration {
+	switch seconds {
+	case 0, 30:
+		return SiderealStopAfter
+	case 60:
+		return 60*time.Second - 100*time.Millisecond
+	}
+	return 0
+}
+
+type TrackingSample struct {
+	Axis      string `json:"axis"`
+	RequestMS int64  `json:"requestAt"`
+	At        int64  `json:"sampleAt"`
+	ElapsedMS int64  `json:"elapsedMs"`
+	Count     uint32 `json:"count"`
+}
+
 type JogFrame struct {
 	At        int64  `json:"at"`
 	Direction string `json:"direction"`
@@ -31,18 +50,24 @@ type JogDevice interface {
 	TrackingZero(context.Context, Axis) error
 	Position(context.Context, Axis) (uint32, error)
 	Frames() []JogFrame
-	SiderealNorth(stop <-chan struct{}, started func()) JogResult
+	SiderealNorth(seconds int, stop <-chan struct{}, started func()) JogResult
 	Jog(axis Axis, positive bool, rate int, release <-chan struct{}, onStart func()) JogResult
 	Close()
 }
 
 type JogResult struct {
-	CommandIntervalMS int64 `json:"commandIntervalMs"`
-	Attempted         bool  `json:"attempted"`
-	StartAck          bool  `json:"startAck"`
-	RA                bool  `json:"raZeroAck"`
-	DEC               bool  `json:"decZeroAck"`
-	StartMS           int64 `json:"startAt,omitempty"`
-	ZeroMS            int64 `json:"zeroAt,omitempty"`
-	EndMS             int64 `json:"endAt,omitempty"`
+	Samples           *[]TrackingSample `json:"trackingSamples,omitempty"`
+	SampleFault       bool              `json:"sampleFault,omitempty"`
+	StartAckMS        int64             `json:"startAckAt,omitempty"`
+	RAZeroAckMS       int64             `json:"raZeroAckAt,omitempty"`
+	DECZeroMS         int64             `json:"decZeroAt,omitempty"`
+	DECZeroAckMS      int64             `json:"decZeroAckAt,omitempty"`
+	CommandIntervalMS int64             `json:"commandIntervalMs"`
+	Attempted         bool              `json:"attempted"`
+	StartAck          bool              `json:"startAck"`
+	RA                bool              `json:"raZeroAck"`
+	DEC               bool              `json:"decZeroAck"`
+	StartMS           int64             `json:"startAt,omitempty"`
+	ZeroMS            int64             `json:"zeroAt,omitempty"`
+	EndMS             int64             `json:"endAt,omitempty"`
 }

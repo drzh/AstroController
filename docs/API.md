@@ -156,3 +156,11 @@ Jog 只接受通过 Host、Origin、启动密钥和会话校验的本地 WebSock
 ```
 
 mode 允许 sidereal、solar、lunar、custom。倍率范围为 0.1 至 2，seconds 允许 30、60、300、600、1800 或 0（持续模拟）。配置不包含控制权、运动状态或报文。修改配置不会启动会话。模拟状态与日志只在当前前端会话内。
+
+## v0.7.2 北半球分档与统计
+
+arm_sidereal 可带 seconds，省略或 0 沿用 30 秒。只接受 30、60。启动和续租均使用准备时锁定的档位。60 秒档在启动发送后 0.5 秒首次采样，每 5 秒依次查 RA、DEC，停止后随完整日志返回。30 秒档沿用原流程。
+
+- result.startAt、startAckAt、zeroAt、raZeroAckAt、decZeroAt、decZeroAckAt 分别为主机请求启动、启动回执、RA 清零、RA 回执、DEC 清零、DEC 回执时间。trace 记录实际套接字边界。时间戳为 Unix 毫秒。commandIntervalMs 使用单调时钟。
+- result.trackingSamples 包含轴、requestAt、sampleAt、elapsedMs、count。sampleAt 为主机收到并解析回复的时间。elapsedMs 相对启动请求。trackingStats.positions 只取清零前数据。expectedCount 从初值按 RA 15.041067″/s、DEC 0 外推并处理 24 位回绕，actualCount 为编码器值，errorArcsec 为实测减理论。
+- 从首秒后至少三个 RA 点最小二乘拟合位移与时间。斜率为 steadyArcsecPerSec，拟合零位交点给出 estimatedStartupMs，指令区间减去该值为 estimatedMotionMs。斜率非正、交点在区间外或样本不足时省略相应估算。通信延迟、起停瞬态及编码器量化均影响估算。光学跟踪精度需独立观测。

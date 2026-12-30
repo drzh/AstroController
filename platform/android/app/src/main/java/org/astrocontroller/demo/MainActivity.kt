@@ -73,7 +73,7 @@ class MainActivity : Activity() {
                             if (browser !== view) return@evaluateJavascript
                             try {
                                 val log = JSONTokener(result ?: "null").nextValue() as? String
-                                require(!log.isNullOrBlank() && log.length <= (if (field == "labLog") 524288 else 16384))
+                                require(!log.isNullOrBlank() && log.length <= (if (jog) 524288 else 16384))
                                 val send = if (jog) jogShareIntent(this@MainActivity, log)
                                 else Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"

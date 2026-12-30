@@ -1,0 +1,103 @@
+package celestron
+
+import (
+	"astrocontroller/core/mount"
+	"astrocontroller/core/protocol"
+	"bufio"
+	"bytes"
+	"net"
+	"time"
+)
+
+type sampleReply struct {
+	sample mount.TrackingSample
+	ok     bool
+}
+
+func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply {
+	echo, err := protocol.ReadStrict(r)
+	if err != nil {
+		return sampleReply{}
+	}
+	raw, err := echo.Encode()
+	if err != nil || !bytes.Equal(raw, req) {
+		return sampleReply{}
+	}
+	f, err := protocol.ReadStrict(r)
+	now := time.Now()
+	if err != nil || f.From != req[3] || f.To != protocol.App || f.Command != protocol.Position || len(f.Data) != 3 {
+		return sampleReply{}
+	}
+	axis := "RA"
+	if f.From == protocol.DEC {
+		axis = "DEC"
+	}
+	count := uint32(f.Data[0])<<16 | uint32(f.Data[1])<<8 | uint32(f.Data[2])
+	return sampleReply{mount.TrackingSample{Axis: axis, RequestMS: sent.UnixMilli(), At: now.UnixMilli(), ElapsedMS: now.Sub(start).Milliseconds(), Count: count}, true}
+}
+
+// Watch the idle socket for unsolicited bytes and EOF between sample pairs.
+// The single writer can issue RA zero while a position read is still pending.
+func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult) <-chan sampleReply {
+	samples := make([]mount.TrackingSample, 0, 24)
+	out.Samples = &samples
+	end := start.Add(limit)
+	for next := start.Add(500 * time.Millisecond); ; next = next.Add(5 * time.Second) {
+		wake := next
+		if !wake.Before(end) {
+			wake = end
+		}
+		if c.SetReadDeadline(wake) != nil {
+			out.SampleFault = true
+			return nil
+		}
+		idle := make(chan error, 1)
+		go func() { _, err := r.Peek(1); idle <- err }()
+		select {
+		case <-stop:
+			c.SetReadDeadline(time.Now())
+			<-idle
+			return nil
+		case err := <-idle:
+			if e, ok := err.(net.Error); !ok || !e.Timeout() {
+				out.SampleFault = true
+				return nil
+			}
+		}
+		if !next.Before(end) {
+			return nil
+		}
+		for _, axis := range []byte{protocol.RA, protocol.DEC} {
+			req, _ := (protocol.Frame{From: protocol.App, To: axis, Command: protocol.Position}).Encode()
+			sent := time.Now()
+			if sent.Add(500 * time.Millisecond).After(end) {
+				break
+			}
+			if c.SetReadDeadline(sent.Add(400*time.Millisecond)) != nil {
+				out.SampleFault = true
+				return nil
+			}
+			select {
+			case <-stop:
+				return nil
+			default:
+			}
+			if !writeJog(c, req) {
+				out.SampleFault = true
+				return nil
+			}
+			done := make(chan sampleReply, 1)
+			go func() { done <- readSample(r, req, start, sent) }()
+			select {
+			case <-stop:
+				return done
+			case reply := <-done:
+				if !reply.ok || r.Buffered() != 0 {
+					out.SampleFault = true
+					return nil
+				}
+				samples = append(samples, reply.sample)
+			}
+		}
+	}
+}

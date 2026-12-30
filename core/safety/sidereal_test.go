@@ -37,14 +37,17 @@ func (d *siderealDevice) Position(ctx context.Context, axis mount.Axis) (uint32,
 	return n, err
 }
 
-func (d *siderealDevice) SiderealNorth(stop <-chan struct{}, started func()) mount.JogResult {
+func (d *siderealDevice) SiderealNorth(seconds int, stop <-chan struct{}, started func()) mount.JogResult {
 	if d.versionCalls != 3 || len(d.positions) != 2 || d.trials != 0 {
 		panic("invalid start")
+	}
+	if d.fail == "sample_fault" && seconds != 60 {
+		panic("stage changed")
 	}
 	d.trials++
 	started()
 	<-stop
-	return mount.JogResult{Attempted: true, StartAck: true, RA: true, DEC: d.fail != "lost_ack"}
+	return mount.JogResult{SampleFault: d.fail == "sample_fault", Attempted: true, StartAck: true, RA: true, DEC: d.fail != "lost_ack"}
 }
 
 func siderealConsent(now int64) JogInput {
@@ -56,6 +59,10 @@ func TestSiderealConsent(t *testing.T) {
 	now := time.UnixMilli(1798599403201)
 	for _, change := range []func(*JogInput){
 		func(in *JogInput) { in.AcceptSidereal = false },
+		func(in *JogInput) { in.Seconds = 120 },
+		func(in *JogInput) { in.Seconds = 300 },
+		func(in *JogInput) { in.Seconds = 61 },
+		func(in *JogInput) { in.Seconds = -1 },
 		func(in *JogInput) { in.AcceptMotion = true },
 		func(in *JogInput) { in.AcceptTrackingZero = true },
 		func(in *JogInput) { in.Direction = "ra+" },
@@ -98,6 +105,7 @@ func TestSiderealInterlocks(t *testing.T) {
 		{"lost_ack", "fault", 1, 2},
 		{"post", "fault", 1, 3},
 		{"drift", "fault", 1, 6},
+		{"sample_fault", "fault", 1, 6},
 		{"close_during_recheck", "fault", 1, 4},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -106,7 +114,11 @@ func TestSiderealInterlocks(t *testing.T) {
 			dev := &siderealDevice{testJogDevice: testJogDevice{fail: tc.mode, fresh: make(chan struct{})}}
 			s := NewJog(func() time.Time { return time.UnixMilli(clock.Load()) }, func(context.Context) (mount.JogDevice, error) { return dev, nil })
 			defer s.CloseJog()
-			if err := s.JogInput(siderealConsent(clock.Load())); err != nil {
+			consent := siderealConsent(clock.Load())
+			if tc.mode == "sample_fault" {
+				consent.Seconds = 60
+			}
+			if err := s.JogInput(consent); err != nil {
 				t.Fatal(err)
 			}
 			if tc.reads >= 2 {
@@ -136,6 +148,9 @@ func TestSiderealInterlocks(t *testing.T) {
 			}
 			if (tc.mode == "limit" || tc.mode == "lease" || tc.mode == "interrupt") && st.Reason != tc.mode {
 				t.Fatal(st)
+			}
+			if tc.mode == "sample_fault" && st.Reason != "sample_failed" {
+				t.Fatal(st.Reason)
 			}
 			if tc.phase == "fault" {
 				in := siderealConsent(clock.Load())

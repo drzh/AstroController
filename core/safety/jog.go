@@ -15,6 +15,7 @@ const zeroObservationWindow = 5 * time.Second
 type OpenJog func(context.Context) (mount.JogDevice, error)
 
 type JogInput struct {
+	Seconds            int    `json:"seconds,omitempty"`
 	AcceptSidereal     bool   `json:"acceptSidereal"`
 	AcceptTrackingZero bool   `json:"acceptTrackingZero"`
 	Rate               int    `json:"rate"`
@@ -56,6 +57,7 @@ func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareI
 }
 
 type JogState struct {
+	Seconds         int                   `json:"seconds,omitempty"`
 	Sidereal        bool                  `json:"siderealNorth,omitempty"`
 	FirmwareIssue   *FirmwareIssue        `json:"firmwareIssue,omitempty"`
 	TrackingZero    bool                  `json:"trackingZero,omitempty"`
@@ -200,24 +202,28 @@ func (s *Supervisor) JogInput(in JogInput) error {
 	manual := in.Action == "arm" && in.AcceptMotion && !in.AcceptTrackingZero && !in.AcceptSidereal && in.Rate >= 1 && in.Rate <= 9
 	trackingZero := in.Action == "tracking_zero" && in.AcceptTrackingZero && !in.AcceptMotion && !in.AcceptSidereal && in.Rate == 0
 	sidereal := in.Action == "arm_sidereal" && in.AcceptSidereal && !in.AcceptMotion && !in.AcceptTrackingZero && in.Rate == 0
-	if (manual || trackingZero || sidereal) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
+	if sidereal && in.Seconds == 0 {
+		in.Seconds = 30
+	}
+	validStage := (sidereal && mount.SiderealLimit(in.Seconds) > 0) || (!sidereal && in.Seconds == 0)
+	if validStage && (manual || trackingZero || sidereal) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
 		ctx, cancel := context.WithCancel(context.Background())
 		run := &jogRun{
 			begin: make(chan struct{}), stop: make(chan struct{}), recheck: make(chan struct{}),
 			done: make(chan struct{}), last: in.Seq, cancel: cancel,
 		}
-		j.state = JogState{Phase: "checking", TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
+		j.state = JogState{Phase: "checking", Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
-		go s.jogWorker(ctx, run, trackingZero, sidereal)
+		go s.jogWorker(ctx, run, trackingZero, sidereal, in.Seconds)
 		go s.jogWatch(run)
 		return nil
 	}
-	if j.run != nil && !j.state.TrackingZero && in.Seq > j.run.last && in.Rate == 0 &&
+	if in.Seconds == 0 && j.run != nil && !j.state.TrackingZero && in.Seq > j.run.last && in.Rate == 0 &&
 		!in.AcceptMotion && !in.AcceptTrackingZero && !in.AcceptSidereal {
 		j.run.last = in.Seq
 		if j.state.Sidereal && in.Direction == "" {
 			if in.Action == "start_sidereal" && j.state.Phase == "ready" {
-				s.beginMotionLocked(in, now, age, mount.SiderealStopAfter)
+				s.beginMotionLocked(in, now, age, mount.SiderealLimit(j.state.Seconds))
 				return nil
 			}
 			if in.Action == "keepalive" && (j.state.Phase == "starting" || j.state.Phase == "tracking") {
@@ -270,7 +276,7 @@ func (s *Supervisor) jogWatch(run *jogRun) {
 	}
 }
 
-func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZero, sidereal bool) {
+func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZero, sidereal bool, seconds int) {
 	budget := 13 * time.Second
 	if sidereal {
 		budget = 16 * time.Second
@@ -316,6 +322,9 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		case sidereal && result.Attempted && !stableRecheck(j.state):
 			j.state.Phase = "fault"
 			j.state.Reason = "recheck_failed"
+		case result.SampleFault:
+			j.state.Phase = "fault"
+			j.state.Reason = "sample_failed"
 		case result.Attempted:
 			j.state.Phase = "done"
 		default:
@@ -441,7 +450,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		}
 	}
 	if sidereal {
-		result = dev.SiderealNorth(run.stop, started)
+		result = dev.SiderealNorth(seconds, run.stop, started)
 	} else {
 		result = dev.Jog(axis, dir == "ra+" || dir == "dec+", rate, run.stop, started)
 	}
@@ -459,7 +468,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	// The independent socket deadline can win the race with the watchdog.
 	limit := mount.JogLimit
 	if sidereal {
-		limit = mount.SiderealStopAfter
+		limit = mount.SiderealLimit(seconds)
 	}
 	if result.CommandIntervalMS >= limit.Milliseconds() {
 		reason = "limit"

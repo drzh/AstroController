@@ -55,6 +55,7 @@ func (s *Server) InterruptJog() {
 }
 
 type jogReport struct {
+	Stats              *trackingStats               `json:"trackingStats,omitempty"`
 	TargetArcsecPerSec float64                      `json:"targetArcsecPerSec,omitempty"`
 	EstimatedRA        *float64                     `json:"estimatedRaArcsecPerSec,omitempty"`
 	PostChanges        [2]*celestron.PositionChange `json:"postChanges"`
@@ -86,6 +87,7 @@ func describeJog(st safety.JogState) jogReport {
 	}
 	if st.Sidereal {
 		report.TargetArcsecPerSec = tracking.Sidereal
+		report.Stats = measureTracking(st.Result, st.Before)
 		// The baseline precedes the user's start. Use the commanded interval
 		// for this estimate and retain the full sample interval in changes.
 		if d := report.Changes[mount.RA]; d != nil && st.Result.CommandIntervalMS > 0 && report.Acknowledgements == "confirmed" {

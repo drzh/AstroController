@@ -41,7 +41,7 @@ func (d *testJogDevice) ManualZero(ctx context.Context, a mount.Axis) error {
 func (d *testJogDevice) TrackingZero(context.Context, mount.Axis) error {
 	panic("manual jog sent a tracking command")
 }
-func (d *testJogDevice) SiderealNorth(<-chan struct{}, func()) mount.JogResult {
+func (d *testJogDevice) SiderealNorth(int, <-chan struct{}, func()) mount.JogResult {
 	panic("unexpected sidereal start")
 }
 func (d *testJogDevice) Frames() []mount.JogFrame { return nil }

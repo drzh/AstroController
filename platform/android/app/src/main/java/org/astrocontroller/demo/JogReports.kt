@@ -16,7 +16,7 @@ internal class JogReports(cache: File) {
 
     fun save(log: String, scenario: String, armedAt: Long, zone: ZoneId = ZoneId.systemDefault()): File {
         require(scenario in setOf("tracking_zero", "jog_once", "sidereal_north", "tracking_lab"))
-        require(armedAt > 0 && log.isNotBlank() && log.length <= (if (scenario == "tracking_lab") 524288 else 16384))
+        require(armedAt > 0 && log.isNotBlank() && log.length <= (if (scenario == "tracking_lab" || scenario == "sidereal_north") 524288 else 16384))
         val timestamp = format.format(Instant.ofEpochMilli(armedAt).atZone(zone))
         val stem = "AstroController_${timestamp}_$scenario"
         require(allowed.matches("$stem.txt"))

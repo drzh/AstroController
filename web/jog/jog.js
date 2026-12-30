@@ -3,6 +3,9 @@ import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ sample_failed:['采样异常，已请求双轴清零。请核实停转。','Sampling failed. Both zeros requested. Verify stop.'],
+ steady:['稳态','Steady'],delay:['估算启动延迟','Est. delay'],travelTime:['估算运动时间','Est. motion'],
+ stageInfo:['60 秒档期间采样，读取失败会提前停止。','60 s includes sampling. Read failure triggers stop.'],
  continuous:['持续','Continuous'],loseLink:['模拟断线','Drop link'],checkLab:['只读重连','Read status'],
  labHold:['复测后点动 · L2 + 方向 · 10 s','Jog after recheck · L2 + D-pad · 10 s'],
  lab:['模拟','Lab'],labTitle:['离线模拟 · 无实机连接','Offline simulation · no mount'],
@@ -115,7 +118,10 @@ const key=location.hash.slice(1)
 if(key)history.replaceState(null,'',location.pathname)
 let lang='zh',theme='night',token,socket,version,seq=0,online=false
 let state={phase:'locked',versions:[],preflight:[],result:{}}
-const t=id=>strings[id][lang==='zh'?0:1]
+const t=id=>{
+ const text=strings[id][lang==='zh'?0:1]
+ return id==='trackLimit' || id==='trackConsent'?text.replace('30',$('stage').value):text
+}
 let selectedRate=6,zeroMode=false,siderealMode=false
 const rateButtons=[]
 for(let rate=1;rate<=9;rate++){
@@ -251,7 +257,7 @@ function siderealStatus(phase){
  case 'tracking':return ['trackingNow','trackWatch']
  case 'stopping':return ['stopping','ending']
  case 'measuring':case 'observing':case 'sampling':return [phase,'trackStopped']
- case 'fault':return ['trackFault',state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
+ case 'fault':return ['trackFault',state.reason==='sample_failed'?'sample_failed':state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
  case 'done':return ['trackDone',state.reason==='lease'?'lease':'trackReview']
  default:{
   if(!sameMode() || !state.reason)return ['locked','trackIdle']
@@ -264,6 +270,8 @@ function paintSidereal(phase){
  const [label,note]=siderealStatus(phase)
  $('phase').textContent=t(label)
  $('note').textContent=t(note)
+ $('stage').disabled=waiting || engaged() || state.phase==='fault' || !online
+ if(phase==='locked' && !state.reason && $('stage').value==='60')$('note').textContent=t('stageInfo')
  $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
  const current=sameMode()?state:null
  for(const [i,id] of ['ra','dec'].entries()){
@@ -312,7 +320,7 @@ function paint(){
  document.body.dataset.phase=phase
  const ms=state.remainingMs
  $('timer').textContent=ms>0?(ms/1000).toFixed(1)+' s':''
- const windowMs=phase==='ready'?15000:phase==='observing'?5000:siderealMode?30000:10000
+ const windowMs=phase==='ready'?15000:phase==='observing'?5000:siderealMode?Number($('stage').value)*1000:10000
  $('bar').style.width=(ms>0?Math.min(100,100*ms/windowMs):0)+'%'
  const busy=waiting || engaged()
  $('arm').disabled=!online || busy || state.phase==='fault' || observedProblem()
@@ -459,7 +467,9 @@ window.astroInput=(bits,axes,at)=>{
  else {neutral=false;paint()}
 }
 $('openLab').onclick=()=>{if(!physical && !engaged() && !waiting)openLab()}
+$('stage').onchange=()=>translate()
 $('arm').onclick=()=>{
+ if(siderealMode)configureMode()
  $('acceptMotion').checked=false
  $('roundRate').textContent=siderealMode?t('trackLimit'):zeroMode?t('followTime'):t('rate')+' '+selectedRate+' · '+t('limit')
  $('confirm').disabled=true
@@ -476,7 +486,7 @@ $('confirm').onclick=e=>{
  $('movement').value=$('stopped').value='unknown'
  waiting=true
  const conditions={clear:accepted,power:accepted,exclusive:accepted,stationary:accepted}
- if(siderealMode)send('arm_sidereal',{...conditions,acceptSidereal:accepted})
+ if(siderealMode)send('arm_sidereal',{...conditions,acceptSidereal:accepted,seconds:Number($('stage').value)})
  else if(zeroMode)send('tracking_zero',{...conditions,acceptTrackingZero:accepted})
  else send('arm',{...conditions,rate:selectedRate,acceptMotion:accepted})
  paint()
@@ -589,6 +599,15 @@ $('report').onclick=()=>{
    const estimate=state.estimatedRaArcsecPerSec
    const text=estimate==null?'—':estimate.toFixed(3)+'″/s'
    $('reportMessage').textContent=t('estimate')+'  '+text+' · '+t('targetRate')+'  +15.041″/s'
+   const stats=state.trackingStats
+   if(stats){
+    const steady=stats.steadyArcsecPerSec
+    const delay=stats.estimatedStartupMs
+    const duration=stats.estimatedMotionMs
+    $('reportMessage').textContent+=' · '+t('steady')+' '+(steady==null?'—':steady.toFixed(4)+'″/s')+
+     ' · '+t('delay')+' '+(delay==null?'—':delay.toFixed(0)+' ms')+
+     ' · '+t('travelTime')+' '+(duration==null?'—':duration.toFixed(0)+' ms')
+   }
    $('reportMessage').hidden=false
   }else if(firmwareNote()){
    $('reportMessage').textContent=firmwareNote()

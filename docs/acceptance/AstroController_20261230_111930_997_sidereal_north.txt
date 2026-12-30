@@ -1,0 +1,326 @@
+{
+  "source": "skyportal",
+  "scenario": "sidereal_north",
+  "appVersion": "0.7.1",
+  "startedAtUtc": "2026-12-30T17:19:30.997Z",
+  "targetArcsecPerSec": 15.041067,
+  "estimatedRaArcsecPerSec": 14.931298732502166,
+  "postChanges": [
+    {
+      "fromCount": 8224,
+      "toCount": 8224,
+      "deltaCounts": 0,
+      "intervalMs": 5060.85292,
+      "deltaArcsec": 0,
+      "meanArcsecPerSec": 0
+    },
+    {
+      "fromCount": 0,
+      "toCount": 0,
+      "deltaCounts": 0,
+      "intervalMs": 5060.165419,
+      "deltaArcsec": 0,
+      "meanArcsecPerSec": 0
+    }
+  ],
+  "siderealNorth": true,
+  "followUp": [
+    {
+      "at": 1798651208630,
+      "count": 8224
+    },
+    {
+      "at": 1798651208650,
+      "count": 0
+    }
+  ],
+  "armedAt": 1798651170997,
+  "pressedAt": 1798651173600,
+  "stopRequestedAt": 1798651203503,
+  "before": [
+    {
+      "at": 1798651171351,
+      "count": 2450
+    },
+    {
+      "at": 1798651171370,
+      "count": 0
+    }
+  ],
+  "after": [
+    {
+      "at": 1798651203569,
+      "count": 8224
+    },
+    {
+      "at": 1798651203589,
+      "count": 0
+    }
+  ],
+  "trace": [
+    {
+      "at": 1798651171047,
+      "direction": "tx",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798651171070,
+      "direction": "echo",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798651171070,
+      "direction": "rx",
+      "hex": "3b051020fe0507c1"
+    },
+    {
+      "at": 1798651171070,
+      "direction": "tx",
+      "hex": "3b032011fece"
+    },
+    {
+      "at": 1798651171147,
+      "direction": "echo",
+      "hex": "3b032011fece"
+    },
+    {
+      "at": 1798651171147,
+      "direction": "rx",
+      "hex": "3b051120fe0507c0"
+    },
+    {
+      "at": 1798651171147,
+      "direction": "tx",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798651171309,
+      "direction": "echo",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798651171309,
+      "direction": "rx",
+      "hex": "3b0410200601c5"
+    },
+    {
+      "at": 1798651171309,
+      "direction": "tx",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798651171330,
+      "direction": "echo",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798651171330,
+      "direction": "rx",
+      "hex": "3b0411200701c3"
+    },
+    {
+      "at": 1798651171330,
+      "direction": "tx",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798651171351,
+      "direction": "echo",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798651171351,
+      "direction": "rx",
+      "hex": "3b061020010009922e"
+    },
+    {
+      "at": 1798651171351,
+      "direction": "tx",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798651171370,
+      "direction": "echo",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798651171370,
+      "direction": "rx",
+      "hex": "3b06112001000000c8"
+    },
+    {
+      "at": 1798651173604,
+      "direction": "tx",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798651173630,
+      "direction": "echo",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798651173630,
+      "direction": "rx",
+      "hex": "3b051020fe0507c1"
+    },
+    {
+      "at": 1798651173630,
+      "direction": "tx",
+      "hex": "3b06201006003bb7d2"
+    },
+    {
+      "at": 1798651173651,
+      "direction": "echo",
+      "hex": "3b06201006003bb7d2"
+    },
+    {
+      "at": 1798651173651,
+      "direction": "rx",
+      "hex": "3b0410200601c5"
+    },
+    {
+      "at": 1798651203503,
+      "direction": "tx",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798651203532,
+      "direction": "echo",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798651203532,
+      "direction": "rx",
+      "hex": "3b0410200601c5"
+    },
+    {
+      "at": 1798651203532,
+      "direction": "tx",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798651203552,
+      "direction": "echo",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798651203552,
+      "direction": "rx",
+      "hex": "3b0411200701c3"
+    },
+    {
+      "at": 1798651203552,
+      "direction": "tx",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798651203569,
+      "direction": "echo",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798651203569,
+      "direction": "rx",
+      "hex": "3b0610200100202089"
+    },
+    {
+      "at": 1798651203569,
+      "direction": "tx",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798651203589,
+      "direction": "echo",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798651203589,
+      "direction": "rx",
+      "hex": "3b06112001000000c8"
+    },
+    {
+      "at": 1798651208603,
+      "direction": "tx",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798651208630,
+      "direction": "echo",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798651208630,
+      "direction": "rx",
+      "hex": "3b0610200100202089"
+    },
+    {
+      "at": 1798651208630,
+      "direction": "tx",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798651208650,
+      "direction": "echo",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798651208650,
+      "direction": "rx",
+      "hex": "3b06112001000000c8"
+    }
+  ],
+  "generation": 5,
+  "phase": "done",
+  "motion": "UNKNOWN",
+  "reason": "limit",
+  "versions": [
+    "5.07",
+    "5.07"
+  ],
+  "remainingMs": 0,
+  "result": {
+    "commandIntervalMs": 29872,
+    "attempted": true,
+    "startAck": true,
+    "raZeroAck": true,
+    "decZeroAck": true,
+    "startAt": 1798651173630,
+    "zeroAt": 1798651203503,
+    "endAt": 1798651203552
+  },
+  "communication": "both_replied",
+  "acknowledgements": "confirmed",
+  "encoder": "changed",
+  "changes": [
+    {
+      "fromCount": 2450,
+      "toCount": 8224,
+      "deltaCounts": 5774,
+      "intervalMs": 32218.165438,
+      "deltaArcsec": 446.0277557373047,
+      "meanArcsecPerSec": 13.843983655606701
+    },
+    {
+      "fromCount": 0,
+      "toCount": 0,
+      "deltaCounts": 0,
+      "intervalMs": 32219.739554,
+      "deltaArcsec": 0,
+      "meanArcsecPerSec": 0
+    }
+  ],
+  "preflightTrackingZero": {
+    "attempted": [
+      true,
+      true
+    ],
+    "ack": [
+      true,
+      true
+    ]
+  },
+  "observation": {
+    "movement": "unknown",
+    "stop": "unknown"
+  }
+}

@@ -44,7 +44,10 @@
   <p id="hint" data-i="hint"></p>
  </section>
  <section class="controls" id="siderealPanel" hidden>
-  <div class="row"><h2 data-i="north"></h2><span data-i="trackLimit"></span></div>
+  <div class="row"><h2 data-i="north"></h2><select id="stage" aria-label="实机时限 / Live limit">
+   <option value="30">30 s</option><option value="60">60 s</option>
+   <option disabled value="120">120 s 🔒</option><option disabled value="300">300 s 🔒</option>
+  </select></div>
   <div class="row"><span data-i="targetRate"></span><b>RA +15.041″/s · DEC 0</b></div>
   <div class="boards">
    <div class="row"><span data-i="runDelta"></span><output id="runCounts">—</output></div>

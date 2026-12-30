@@ -30,8 +30,8 @@ func (link *JogLink) Position(ctx context.Context, axis mount.Axis) (uint32, err
 	return celestron.JogPosition(ctx, link.Conn, protocol.RA+byte(axis))
 }
 
-func (link *JogLink) SiderealNorth(stop <-chan struct{}, started func()) mount.JogResult {
-	return celestron.SiderealNorth(link.Conn, stop, started)
+func (link *JogLink) SiderealNorth(seconds int, stop <-chan struct{}, started func()) mount.JogResult {
+	return celestron.SiderealTrial(link.Conn, seconds, stop, started)
 }
 
 func (link *JogLink) Jog(axis mount.Axis, positive bool, rate int, release <-chan struct{}, started func()) mount.JogResult {

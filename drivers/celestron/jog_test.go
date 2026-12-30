@@ -158,3 +158,63 @@ func TestJogRates(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackingSampleStopPriority(t *testing.T) {
+	for _, mode := range []string{"stop_pending", "timeout", "bad_checksum"} {
+		t.Run(mode, func(t *testing.T) {
+			client, peer := net.Pipe()
+			defer peer.Close()
+			defer client.Close()
+			peer.SetDeadline(time.Now().Add(3 * time.Second))
+			stop := make(chan struct{})
+			result := make(chan mount.JogResult, 1)
+			go func() { result <- celestron.SiderealTrial(client, 60, stop, func() {}) }()
+			read := func(want string) {
+				t.Helper()
+				raw := make([]byte, len(want)/2)
+				if _, err := io.ReadFull(peer, raw); err != nil || hex.EncodeToString(raw) != want {
+					t.Fatalf("want %s got %x %v", want, raw, err)
+				}
+			}
+			reply := func(s string) {
+				raw, _ := hex.DecodeString(s)
+				if _, err := peer.Write(raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start, position := "3b06201006003bb7d2", "3b03201001cc"
+			ra, dec := "3b06201006000000c4", "3b06201107000000c2"
+			read(start)
+			reply(start + "3b0410200601c5")
+			read(position)
+			if mode == "stop_pending" {
+				close(stop)
+				peer.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+			}
+			if mode == "bad_checksum" {
+				reply(position + "3b06102001fffffe00")
+			}
+			read(ra)
+			if mode == "bad_checksum" {
+				// Strict parsing leaves corrupt bytes buffered. Both zeros must
+				// still go out, without attributing ACKs on a dirty stream.
+				read(dec)
+				if out := <-result; out.RA || out.DEC || !out.SampleFault {
+					t.Fatal(out)
+				}
+				return
+			}
+			peer.SetReadDeadline(time.Now().Add(time.Second))
+			if mode == "stop_pending" {
+				reply(position + "3b06102001fffffecd")
+			}
+			reply(ra + "3b0410200601c5")
+			read(dec)
+			reply(dec + "3b0411200701c3")
+			out := <-result
+			if !out.RA || !out.DEC || out.SampleFault != (mode != "stop_pending") {
+				t.Fatal(out)
+			}
+		})
+	}
+}
