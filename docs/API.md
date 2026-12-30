@@ -159,8 +159,15 @@ mode 允许 sidereal、solar、lunar、custom。倍率范围为 0.1 至 2，seco
 
 ## v0.7.2 北半球分档与统计
 
-arm_sidereal 可带 seconds，省略或 0 沿用 30 秒。只接受 30、60。启动和续租均使用准备时锁定的档位。60 秒档在启动发送后 0.5 秒首次采样，每 5 秒依次查 RA、DEC，停止后随完整日志返回。30 秒档沿用原流程。
+arm_sidereal 可带 seconds，省略或 0 沿用 30 秒。v0.7.3 接受 30、60、120、300。启动和续租均使用准备时锁定的档位。60、120、300 秒档在启动发送后 0.5 秒首次采样，每 5 秒依次查 RA、DEC，停止后随完整日志返回。30 秒档沿用原流程。
 
 - result.startAt、startAckAt、zeroAt、raZeroAckAt、decZeroAt、decZeroAckAt 分别为主机请求启动、启动回执、RA 清零、RA 回执、DEC 清零、DEC 回执时间。trace 记录实际套接字边界。时间戳为 Unix 毫秒。commandIntervalMs 使用单调时钟。
 - result.trackingSamples 包含轴、requestAt、sampleAt、elapsedMs、count。sampleAt 为主机收到并解析回复的时间。elapsedMs 相对启动请求。trackingStats.positions 只取清零前数据。expectedCount 从初值按 RA 15.041067″/s、DEC 0 外推并处理 24 位回绕，actualCount 为编码器值，errorArcsec 为实测减理论。
 - 从首秒后至少三个 RA 点最小二乘拟合位移与时间。斜率为 steadyArcsecPerSec，拟合零位交点给出 estimatedStartupMs，指令区间减去该值为 estimatedMotionMs。斜率非正、交点在区间外或样本不足时省略相应估算。通信延迟、起停瞬态及编码器量化均影响估算。光学跟踪精度需独立观测。
+
+
+### v0.7.3 停止确认
+
+- result.zeroAttempts 按 RA、DEC 顺序记录恒星跟踪停止的写入尝试数，含重试。各轴回执按其零速回显独立确认。超时前收到有效的另一轴回执时也会记录。采样出错仍在 sampleFault 中保留。
+- powerCycleRequired 表示停止未确认或安全记录未能清除。WebSocket 重连沿用锁定。服务器重启时读取同一应用目录下的持久记录。
+- 本地已认证控制连接可发送 recover_power_cycle，须使用当前 generation、有效 seq 和 sentAt，显式确认 powerCycled=true 及 stationary=true。界面要求先实际切断赤道仪电源，恢复后检查双轴静止、跟踪关闭。该操作只解除应用锁定。

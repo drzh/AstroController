@@ -3,9 +3,13 @@ import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ recover:['断电后解锁','Unlock after power cycle'],
+ cutPower:['停止未确认。立即物理断电。恢复供电后确认双轴静止、跟踪关闭。','Stop unconfirmed. Cut mount power now. After restoring power, verify both axes are stationary and tracking is off.'],
+ powerCycled:['我已切断并恢复赤道仪电源，确认双轴静止且跟踪关闭。','I cycled mount power and verified both axes are stationary with tracking off.'],
+ interlock_failed:['无法保存运动安全记录，启动已阻止。','Cannot save the motion safety record. Start blocked.'],
  sample_failed:['采样异常，已请求双轴清零。请核实停转。','Sampling failed. Both zeros requested. Verify stop.'],
  steady:['稳态','Steady'],delay:['估算启动延迟','Est. delay'],travelTime:['估算运动时间','Est. motion'],
- stageInfo:['60 秒档期间采样，读取失败会提前停止。','60 s includes sampling. Read failure triggers stop.'],
+ stageInfo:['跟踪期间每 5 秒采样。读取失败会提前停止。','Samples every 5 s. Read failure triggers stop.'],
  continuous:['持续','Continuous'],loseLink:['模拟断线','Drop link'],checkLab:['只读重连','Read status'],
  labHold:['复测后点动 · L2 + 方向 · 10 s','Jog after recheck · L2 + D-pad · 10 s'],
  lab:['模拟','Lab'],labTitle:['离线模拟 · 无实机连接','Offline simulation · no mount'],
@@ -271,7 +275,7 @@ function paintSidereal(phase){
  $('phase').textContent=t(label)
  $('note').textContent=t(note)
  $('stage').disabled=waiting || engaged() || state.phase==='fault' || !online
- if(phase==='locked' && !state.reason && $('stage').value==='60')$('note').textContent=t('stageInfo')
+ if(phase==='locked' && !state.reason && Number($('stage').value)>30)$('note').textContent=t('stageInfo')
  $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
  const current=sameMode()?state:null
  for(const [i,id] of ['ra','dec'].entries()){
@@ -326,11 +330,13 @@ function paint(){
  $('arm').disabled=!online || busy || state.phase==='fault' || observedProblem()
  $('siderealMode').disabled=$('switchMode').disabled=$('arm').disabled
  $('openLab').disabled=$('arm').disabled
+ $('recover').hidden=!online || !state.powerCycleRequired
  $('report').disabled=busy
  $('theme').disabled=$('lang').disabled=!online || busy
  if(siderealMode)paintSidereal(phase)
  else if(zeroMode)paintZero(phase)
  else paintManual(phase,busy)
+ if(state.powerCycleRequired)$('note').textContent=t('cutPower')
  if(phase==='locked' && sameMode() && firmwareNote())$('note').textContent=firmwareNote()
  for(const b of arrows){
   const down=active?.direction===b.dataset.dir
@@ -467,6 +473,18 @@ window.astroInput=(bits,axes,at)=>{
  else {neutral=false;paint()}
 }
 $('openLab').onclick=()=>{if(!physical && !engaged() && !waiting)openLab()}
+$('recover').onclick=()=>{
+ $('powerCycled').checked=false
+ $('confirmRecovery').disabled=true
+ $('recoverDialog').showModal()
+}
+$('powerCycled').onchange=()=>{$('confirmRecovery').disabled=!$('powerCycled').checked}
+$('cancelRecovery').onclick=()=>$('recoverDialog').close()
+$('confirmRecovery').onclick=e=>{
+ if(!e.isTrusted || !$('recoverDialog').open || !$('powerCycled').checked || !state.powerCycleRequired)return
+ send('recover_power_cycle',{powerCycled:true,stationary:true})
+ $('recoverDialog').close()
+}
 $('stage').onchange=()=>translate()
 $('arm').onclick=()=>{
  if(siderealMode)configureMode()
@@ -656,12 +674,18 @@ async function init(){
     configureLab(cfg.lab,lab=>api("config",{language:lang,theme,lab}))
     display.load(cfg.keepScreenOn)
     version=data.appVersion
+    siderealMode=Boolean(data.jog.siderealNorth)
+    zeroMode=Boolean(data.jog.trackingZero)
+    if(data.jog.seconds)$('stage').value=data.jog.seconds
     online=true
    }catch{socket.close();return}
   }
   const next=data.jog
   if(next.phase==='ready' && state.phase!=='ready')neutral=!physical
   if(!['ready','starting','held','tracking'].includes(next.phase))clearHold()
+  if(state.powerCycleRequired && !next.powerCycleRequired && next.phase==='locked'){
+   $('movement').value=$('stopped').value='unknown'
+  }
   if(next.generation!==state.generation || next.phase==='locked' || next.phase==='fault' || next.phase==='done')waiting=false
   state=next
   translate()

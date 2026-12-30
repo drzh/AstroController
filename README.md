@@ -1,12 +1,12 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.2
+# AstroController v0.7.3
 
 Choose hemisphere and sidereal, solar, mean lunar or custom rate (0.1–2× sidereal) in **Lab**. Save preferences explicitly. Press A to start and B to stop. After the recheck, hold L2 then press a direction to jog. AUX values are offline estimates. See the [release report](docs/RELEASE-0.7.1.md).
 
 In **Lab**, choose Continuous. Press B or Stop and wait for the recheck before holding a jog button or starting again. After a simulated disconnect, read status and stop explicitly. Live continuous tracking is disabled.
 
-Open **Lab** for 30, 60, 300, 600 or 1800 seconds of offline encoder data. Compare target and measured travel, mean rate and errors. Export after the 5 s recheck. Live trials default to 30 seconds. Select 60 seconds for supervised RA and DEC sampling. The 120 and 300 second stages require prior field acceptance.
+Open **Lab** for 30, 60, 300, 600 or 1800 seconds of offline encoder data. Compare target and measured travel, mean rate and errors. Export after the 5 s recheck. Live trials default to 30 seconds. Select 60, 120 or 300 seconds for supervised RA and DEC sampling. If stop remains unconfirmed, cut mount power and verify both axes are stationary with tracking off before unlocking.
 
 **Android Jog is the only APK needed for this release.** Install the same-signed update over earlier Jog versions. Use only the verified CG-5, custom AUX adapter and SkyPortal setup. Wireless loss can leave a motor running. Stay next to the power switch. The UI starts in Chinese. Tap **EN** for English.
 
@@ -50,7 +50,7 @@ On v0.6.7, the stationary CG-5 returned both tracking-zero acknowledgements. All
 
 ## Real manual control on Android
 
-1. Check for v0.7.2 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check for v0.7.3 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
 3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).

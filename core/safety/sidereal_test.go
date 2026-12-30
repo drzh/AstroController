@@ -59,8 +59,8 @@ func TestSiderealConsent(t *testing.T) {
 	now := time.UnixMilli(1798599403201)
 	for _, change := range []func(*JogInput){
 		func(in *JogInput) { in.AcceptSidereal = false },
-		func(in *JogInput) { in.Seconds = 120 },
-		func(in *JogInput) { in.Seconds = 300 },
+		func(in *JogInput) { in.Seconds = 119 },
+		func(in *JogInput) { in.Seconds = 301 },
 		func(in *JogInput) { in.Seconds = 61 },
 		func(in *JogInput) { in.Seconds = -1 },
 		func(in *JogInput) { in.AcceptMotion = true },
@@ -196,7 +196,7 @@ func driveSidereal(t *testing.T, s *Supervisor, clock *atomic.Int64, dev *sidere
 	waitJog(t, s, "tracking")
 	switch dev.fail {
 	case "limit":
-		for ms := 100; ms < 29900; ms += 100 {
+		for ms := int64(100); ms < mount.SiderealLimit(s.JogStatus().Seconds).Milliseconds(); ms += 100 {
 			in.Seq++
 			in.SentAt = clock.Add(100)
 			in.Action = "keepalive"
@@ -220,5 +220,29 @@ func driveSidereal(t *testing.T, s *Supervisor, clock *atomic.Int64, dev *sidere
 		s.CloseJog()
 	default:
 		s.JogInput(JogInput{Action: "stop"})
+	}
+}
+
+// The injected clock verifies the full deadlines without real motion.
+func TestExtendedTrackingDeadlines(t *testing.T) {
+	for _, seconds := range []int{120, 300} {
+		var clock atomic.Int64
+		clock.Store(1798599403201)
+		dev := &siderealDevice{testJogDevice: testJogDevice{fail: "limit", fresh: make(chan struct{})}}
+		s := NewJog(func() time.Time { return time.UnixMilli(clock.Load()) }, func(context.Context) (mount.JogDevice, error) { return dev, nil })
+		t.Cleanup(s.CloseJog)
+		consent := siderealConsent(clock.Load())
+		consent.Seconds = seconds
+		if err := s.JogInput(consent); err != nil {
+			t.Fatal(err)
+		}
+		waitJog(t, s, "ready")
+		driveSidereal(t, s, &clock, dev)
+		waitJog(t, s, "observing")
+		clock.Add(5000)
+		waitJog(t, s, "done")
+		if st := s.JogStatus(); st.Reason != "limit" || st.Seconds != seconds || st.Motion != "UNKNOWN" {
+			t.Fatal(st)
+		}
 	}
 }

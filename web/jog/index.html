@@ -46,7 +46,7 @@
  <section class="controls" id="siderealPanel" hidden>
   <div class="row"><h2 data-i="north"></h2><select id="stage" aria-label="实机时限 / Live limit">
    <option value="30">30 s</option><option value="60">60 s</option>
-   <option disabled value="120">120 s 🔒</option><option disabled value="300">300 s 🔒</option>
+   <option value="120">120 s</option><option value="300">300 s</option>
   </select></div>
   <div class="row"><span data-i="targetRate"></span><b>RA +15.041″/s · DEC 0</b></div>
   <div class="boards">
@@ -71,10 +71,16 @@
  </section>
 </div>
 <footer>
- <div><b data-i="unknown"></b><p data-i="warning"></p></div>
+ <div><b data-i="unknown"></b><p data-i="warning"></p><button id="recover" data-i="recover" hidden></button></div>
  <button id="stop" data-i="stop">停止点动 · B</button>
 </footer>
 </main>
+<dialog id="recoverDialog" aria-labelledby="recoverTitle">
+ <h2 id="recoverTitle" data-i="recover"></h2>
+ <p data-i="cutPower"></p>
+ <label><input type="checkbox" id="powerCycled"><span data-i="powerCycled"></span></label>
+ <div class="row"><button id="cancelRecovery" data-i="cancel"></button><button id="confirmRecovery" disabled data-i="confirm"></button></div>
+</dialog>
 <dialog id="verify" aria-labelledby="title">
  <div class="row"><h2 id="title" data-i="review"></h2><b id="roundRate"></b></div>
  <p data-i="sequence"></p>

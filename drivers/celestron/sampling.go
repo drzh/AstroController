@@ -39,7 +39,7 @@ func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply 
 // Watch the idle socket for unsolicited bytes and EOF between sample pairs.
 // The single writer can issue RA zero while a position read is still pending.
 func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult) <-chan sampleReply {
-	samples := make([]mount.TrackingSample, 0, 24)
+	samples := make([]mount.TrackingSample, 0, 2*int((limit+time.Second)/(5*time.Second)))
 	out.Samples = &samples
 	end := start.Add(limit)
 	for next := start.Add(500 * time.Millisecond); ; next = next.Add(5 * time.Second) {
@@ -92,7 +92,7 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 			case <-stop:
 				return done
 			case reply := <-done:
-				if !reply.ok || r.Buffered() != 0 {
+				if !reply.ok {
 					out.SampleFault = true
 					return nil
 				}

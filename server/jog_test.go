@@ -1,8 +1,10 @@
 package server
 
 import (
+	"astrocontroller/core/safety"
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -71,5 +73,44 @@ func TestLabPreferencesNeverArm(t *testing.T) {
 	defer next.Shutdown()
 	if next.inspect.file.Lab == nil || *next.inspect.file.Lab != (labPreferences{Mode: "custom", South: true, Multiplier: 2}) || next.inspect.jog.JogStatus().Phase != "locked" {
 		t.Fatal("invalid reload")
+	}
+}
+
+func TestJogUnconfirmedStopSurvivesHostRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	if err := save(path+".motion", true); err != nil {
+		t.Fatal(err)
+	}
+	open := func(context.Context) (net.Conn, error) { t.Fatal("unexpected mount connection"); return nil, ErrWiFi }
+	app, err := NewJog("8765", path, open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Shutdown()
+	jog := app.inspect.jog
+	jog.DisconnectJog()
+	st := jog.JogStatus()
+	if !st.PowerCycleRequired || st.Phase != "fault" || st.Motion != "UNKNOWN" {
+		t.Fatal(st)
+	}
+	in := safety.JogInput{Action: "arm_sidereal", Seconds: 300, AcceptSidereal: true, Clear: true, Stationary: true, Power: true, Exclusive: true, Seq: 1, Generation: st.Generation, SentAt: time.Now().UnixMilli()}
+	if jog.JogInput(in) == nil {
+		t.Fatal("armed without power cycle")
+	}
+	in = safety.JogInput{Action: "recover_power_cycle", Stationary: true, Seq: 2, Generation: st.Generation, SentAt: time.Now().UnixMilli()}
+	if jog.JogInput(in) == nil {
+		t.Fatal("recovered without confirmation")
+	}
+	in.PowerCycled = true
+	in.SentAt = time.Now().UnixMilli()
+	in.Seq++
+	if err := jog.JogInput(in); err != nil {
+		t.Fatal(err)
+	}
+	if st := jog.JogStatus(); st.PowerCycleRequired || st.Phase != "locked" {
+		t.Fatal(st)
+	}
+	if b, err := os.ReadFile(path + ".motion"); err != nil || string(b) != "false\n" {
+		t.Fatal(string(b), err)
 	}
 }

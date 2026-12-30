@@ -15,6 +15,7 @@ const zeroObservationWindow = 5 * time.Second
 type OpenJog func(context.Context) (mount.JogDevice, error)
 
 type JogInput struct {
+	PowerCycled        bool   `json:"powerCycled,omitempty"`
 	Seconds            int    `json:"seconds,omitempty"`
 	AcceptSidereal     bool   `json:"acceptSidereal"`
 	AcceptTrackingZero bool   `json:"acceptTrackingZero"`
@@ -57,37 +58,39 @@ func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareI
 }
 
 type JogState struct {
-	Seconds         int                   `json:"seconds,omitempty"`
-	Sidereal        bool                  `json:"siderealNorth,omitempty"`
-	FirmwareIssue   *FirmwareIssue        `json:"firmwareIssue,omitempty"`
-	TrackingZero    bool                  `json:"trackingZero,omitempty"`
-	ZeroAttempted   [2]bool               `json:"trackingZeroAttempted"`
-	ZeroAck         [2]bool               `json:"trackingZeroAck"`
-	FollowUp        [2]*mount.JogPosition `json:"followUp"`
-	Rate            int                   `json:"rate"`
-	ArmedAt         int64                 `json:"armedAt,omitempty"`
-	PressedAt       int64                 `json:"pressedAt,omitempty"`
-	StopRequestedAt int64                 `json:"stopRequestedAt,omitempty"`
-	Before          [2]*mount.JogPosition `json:"before"`
-	After           [2]*mount.JogPosition `json:"after"`
-	PositionIssue   string                `json:"positionIssue,omitempty"`
-	Trace           *[]mount.JogFrame     `json:"trace,omitempty"`
-	Generation      uint64                `json:"generation"`
-	Phase           string                `json:"phase"`
-	Motion          string                `json:"motion"`
-	Reason          string                `json:"reason,omitempty"`
-	Direction       string                `json:"direction,omitempty"`
-	Versions        [2]string             `json:"versions"`
-	Preflight       [2]bool               `json:"preflight"`
-	RemainingMS     int64                 `json:"remainingMs"`
-	Result          mount.JogResult       `json:"result"`
+	PowerCycleRequired bool                  `json:"powerCycleRequired,omitempty"`
+	Seconds            int                   `json:"seconds,omitempty"`
+	Sidereal           bool                  `json:"siderealNorth,omitempty"`
+	FirmwareIssue      *FirmwareIssue        `json:"firmwareIssue,omitempty"`
+	TrackingZero       bool                  `json:"trackingZero,omitempty"`
+	ZeroAttempted      [2]bool               `json:"trackingZeroAttempted"`
+	ZeroAck            [2]bool               `json:"trackingZeroAck"`
+	FollowUp           [2]*mount.JogPosition `json:"followUp"`
+	Rate               int                   `json:"rate"`
+	ArmedAt            int64                 `json:"armedAt,omitempty"`
+	PressedAt          int64                 `json:"pressedAt,omitempty"`
+	StopRequestedAt    int64                 `json:"stopRequestedAt,omitempty"`
+	Before             [2]*mount.JogPosition `json:"before"`
+	After              [2]*mount.JogPosition `json:"after"`
+	PositionIssue      string                `json:"positionIssue,omitempty"`
+	Trace              *[]mount.JogFrame     `json:"trace,omitempty"`
+	Generation         uint64                `json:"generation"`
+	Phase              string                `json:"phase"`
+	Motion             string                `json:"motion"`
+	Reason             string                `json:"reason,omitempty"`
+	Direction          string                `json:"direction,omitempty"`
+	Versions           [2]string             `json:"versions"`
+	Preflight          [2]bool               `json:"preflight"`
+	RemainingMS        int64                 `json:"remainingMs"`
+	Result             mount.JogResult       `json:"result"`
 }
 
 type jogControl struct {
-	state  JogState
-	open   OpenJog
-	run    *jogRun
-	closed bool
+	setInterlock func(bool) error
+	state        JogState
+	open         OpenJog
+	run          *jogRun
+	closed       bool
 }
 
 type jogRun struct {
@@ -101,6 +104,16 @@ var ErrJog = errors.New("jog rejected")
 // NewJog owns one mutually exclusive manual, zero or sidereal round.
 func NewJog(now Clock, open OpenJog) *Supervisor {
 	return &Supervisor{now: now, jog: &jogControl{open: open, state: JogState{Phase: "locked", Motion: "UNKNOWN", Generation: 1}}}
+}
+
+// ConfigureJogInterlock is called before serving the first connection.
+func (s *Supervisor) ConfigureJogInterlock(active bool, write func(bool) error) {
+	s.jog.setInterlock = write
+	if active {
+		s.jog.state.Phase = "fault"
+		s.jog.state.Reason = "unconfirmed"
+		s.jog.state.PowerCycleRequired = true
+	}
 }
 
 func (s *Supervisor) JogStatus() JogState {
@@ -152,9 +165,17 @@ func (s *Supervisor) HaltJog(reason string) {
 
 // Once closed, no delayed input can arm this instance. Wait outside the
 // mutex for bounded zero attempts before the Android host replaces it.
-func (s *Supervisor) CloseJog() {
+func (s *Supervisor) CloseJog() { s.closeJog(true) }
+
+// DisconnectJog waits for bounded cleanup before another socket can take
+// ownership. The fault state stays in the supervisor.
+func (s *Supervisor) DisconnectJog() { s.closeJog(false) }
+
+func (s *Supervisor) closeJog(shutdown bool) {
 	s.mu.Lock()
-	s.jog.closed = true
+	if shutdown {
+		s.jog.closed = true
+	}
 	s.haltJogLocked("closed")
 	run := s.jog.run
 	s.mu.Unlock()
@@ -196,6 +217,16 @@ func (s *Supervisor) JogInput(in JogInput) error {
 	age := now.Sub(time.UnixMilli(in.SentAt))
 	if j.closed || in.Generation != j.state.Generation || age < 0 || age > 250*time.Millisecond || in.Seq == 0 {
 		s.haltJogLocked("stale")
+		return ErrJog
+	}
+	if in.Action == "recover_power_cycle" {
+		if j.run != nil || !j.state.PowerCycleRequired || !in.PowerCycled || !in.Stationary || j.setInterlock == nil || j.setInterlock(false) != nil {
+			return ErrJog
+		}
+		j.state = JogState{Phase: "locked", Motion: "UNKNOWN", Generation: j.state.Generation + 1}
+		return nil
+	}
+	if in.PowerCycled {
 		return ErrJog
 	}
 	confirmed := in.Clear && in.Exclusive && in.Stationary && in.Power
@@ -288,6 +319,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	ctx, finishChecks := context.WithTimeout(lifetime, budget)
 	defer finishChecks()
 	var result mount.JogResult
+	interlockSet := false
 	var frames []mount.JogFrame
 	reason := "connect_failed"
 	var issue *FirmwareIssue
@@ -296,6 +328,13 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		j := s.jog
+		if interlockSet {
+			unresolved := result.Attempted && (!result.RA || !result.DEC)
+			if !unresolved {
+				unresolved = j.setInterlock(false) != nil
+			}
+			j.state.PowerCycleRequired = unresolved
+		}
 		j.state.Result = result
 		j.state.FirmwareIssue = issue
 		if frames != nil {
@@ -317,6 +356,9 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 			j.state.Phase = "fault"
 			j.state.Reason = "tracking_zero_unconfirmed"
 		case result.Attempted && (!result.StartAck || !result.RA || !result.DEC):
+			j.state.Phase = "fault"
+			j.state.Reason = "unconfirmed"
+		case j.state.PowerCycleRequired:
 			j.state.Phase = "fault"
 			j.state.Reason = "unconfirmed"
 		case sidereal && result.Attempted && !stableRecheck(j.state):
@@ -434,6 +476,20 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	s.mu.Lock()
 	s.expireJogLocked(s.now())
 	allowed := s.jog.state.Phase == "starting"
+	s.mu.Unlock()
+	if !allowed {
+		return
+	}
+	if s.jog.setInterlock != nil {
+		if err := s.jog.setInterlock(true); err != nil {
+			reason = "interlock_failed"
+			return
+		}
+		interlockSet = true
+	}
+	s.mu.Lock()
+	s.expireJogLocked(s.now())
+	allowed = s.jog.state.Phase == "starting"
 	s.mu.Unlock()
 	if !allowed {
 		return

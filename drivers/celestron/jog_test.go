@@ -27,7 +27,7 @@ func TestJogWireOrder(t *testing.T) {
 			t.Run(direction.tx+"/"+mode, func(t *testing.T) {
 				client, peer := net.Pipe()
 				defer peer.Close()
-				peer.SetDeadline(time.Now().Add(4 * time.Second))
+				peer.SetDeadline(time.Now().Add(8 * time.Second))
 				release, active := make(chan struct{}), make(chan struct{})
 				if mode == "cancelled" {
 					close(release)
@@ -115,6 +115,12 @@ func TestJogWireOrder(t *testing.T) {
 				if ok {
 					reply(dec + dr)
 				}
+				if direction.sidereal && !ok {
+					if mode != "lost_second" {
+						read(ra)
+					}
+					read(dec)
+				}
 				if n, err := peer.Read(make([]byte, 1)); n != 0 || err != io.EOF {
 					t.Fatal("extra command")
 				}
@@ -160,12 +166,12 @@ func TestJogRates(t *testing.T) {
 }
 
 func TestTrackingSampleStopPriority(t *testing.T) {
-	for _, mode := range []string{"stop_pending", "timeout", "bad_checksum"} {
+	for _, mode := range []string{"stop_pending", "timeout", "bad_checksum", "coalesced_late", "ra_retry", "late_ra_during_dec", "ra_lost"} {
 		t.Run(mode, func(t *testing.T) {
 			client, peer := net.Pipe()
 			defer peer.Close()
 			defer client.Close()
-			peer.SetDeadline(time.Now().Add(3 * time.Second))
+			peer.SetDeadline(time.Now().Add(6 * time.Second))
 			stop := make(chan struct{})
 			result := make(chan mount.JogResult, 1)
 			go func() { result <- celestron.SiderealTrial(client, 60, stop, func() {}) }()
@@ -196,25 +202,50 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 			}
 			read(ra)
 			if mode == "bad_checksum" {
-				// Strict parsing leaves corrupt bytes buffered. Both zeros must
-				// still go out, without attributing ACKs on a dirty stream.
+				read(dec)
+				read(ra)
 				read(dec)
 				if out := <-result; out.RA || out.DEC || !out.SampleFault {
 					t.Fatal(out)
 				}
 				return
 			}
-			peer.SetReadDeadline(time.Now().Add(time.Second))
-			if mode == "stop_pending" {
-				reply(position + "3b06102001fffffecd")
+			peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+			positionPair := position + "3b06102001fffffecd"
+			raPair := ra + "3b0410200601c5"
+			decPair := dec + "3b0411200701c3"
+			switch mode {
+			case "stop_pending", "coalesced_late":
+				// The captured position pair and zero pair can arrive in one read.
+				// An ACK without a matching echo and repeated position pairs are ignored.
+				reply("3b0410200601c5" + positionPair + positionPair + raPair)
+			case "timeout":
+				reply(raPair)
 			}
-			reply(ra + "3b0410200601c5")
 			read(dec)
-			reply(dec + "3b0411200701c3")
+			if mode == "late_ra_during_dec" {
+				reply(raPair + raPair + decPair)
+			} else {
+				reply(decPair)
+			}
+			if mode == "ra_retry" || mode == "ra_lost" {
+				read(ra)
+				if mode == "ra_retry" {
+					reply(raPair)
+				}
+			}
 			out := <-result
-			if !out.RA || !out.DEC || out.SampleFault != (mode != "stop_pending") {
+			if out.RA != (mode != "ra_lost") || !out.DEC || out.SampleFault != (mode != "stop_pending") {
 				t.Fatal(out)
 			}
+			want := 1
+			if mode == "ra_retry" || mode == "ra_lost" {
+				want = 2
+			}
+			if out.ZeroAttempts != [2]int{want, 1} {
+				t.Fatal(out)
+			}
+
 		})
 	}
 }

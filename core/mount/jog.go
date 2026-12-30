@@ -11,13 +11,13 @@ const JogLimit = 10 * time.Second
 // within the 30 s trial. This is a host deadline, not a motor watchdog.
 const SiderealStopAfter = 30*time.Second - 100*time.Millisecond
 
-// Only reviewed stages can reach either watchdog. Zero preserves legacy 30 s requests.
+// The authorized stages share a 100 ms scheduling margin.
 func SiderealLimit(seconds int) time.Duration {
 	switch seconds {
 	case 0, 30:
 		return SiderealStopAfter
-	case 60:
-		return 60*time.Second - 100*time.Millisecond
+	case 60, 120, 300:
+		return time.Duration(seconds)*time.Second - 100*time.Millisecond
 	}
 	return 0
 }
@@ -56,6 +56,7 @@ type JogDevice interface {
 }
 
 type JogResult struct {
+	ZeroAttempts      [2]int            `json:"zeroAttempts"`
 	Samples           *[]TrackingSample `json:"trackingSamples,omitempty"`
 	SampleFault       bool              `json:"sampleFault,omitempty"`
 	StartAckMS        int64             `json:"startAckAt,omitempty"`

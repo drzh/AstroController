@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"time"
 
 	"astrocontroller/core/mount"
@@ -45,6 +46,18 @@ func NewJog(port, path string, open transport.Open) (*Server, error) {
 		}
 		return drivers.NewJogLink(c), nil
 	})
+	guard := path + ".motion"
+	active := false
+	stored, err := os.ReadFile(guard)
+	if err == nil {
+		// Invalid persisted contents fail closed.
+		if json.Unmarshal(stored, &active) != nil || string(bytes.TrimSpace(stored)) == "null" {
+			active = true
+		}
+	} else if !os.IsNotExist(err) {
+		active = true
+	}
+	app.inspect.jog.ConfigureJogInterlock(active, func(active bool) error { return save(guard, active) })
 	return app, nil
 }
 
@@ -137,11 +150,16 @@ func jogDelta(first, last *mount.JogPosition) *celestron.PositionChange {
 
 func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	defer x.jog.CloseJog()
+	readDone := make(chan struct{})
+	defer func() {
+		cancel()
+		<-readDone
+		x.jog.DisconnectJog()
+	}()
 	// One authenticated socket owns this instance for its entire lifetime.
 	// Stop processing on transport loss or input outside the fixed schema.
 	go func() {
+		defer close(readDone)
 		defer cancel()
 		defer x.jog.HaltJog("closed")
 		for {

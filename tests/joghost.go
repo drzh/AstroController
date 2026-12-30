@@ -30,6 +30,7 @@ func fixture(context.Context) (net.Conn, error) {
 		axis := byte(0)
 		var trackingStart time.Time
 		var tracked uint32
+		var delayedSample []byte
 		for {
 			f, err := protocol.ReadStrict(r)
 			if err != nil {
@@ -108,7 +109,18 @@ func fixture(context.Context) (net.Conn, error) {
 				}
 			}
 			ack, _ := (protocol.Frame{From: f.To, To: f.From, Command: f.Command, Data: data}).Encode()
-			if _, err := p.Write(append(req, ack...)); err != nil {
+			reply := append(req, ack...)
+			if os.Args[2] == "delayed_sample" {
+				if f.Command == protocol.Position && moving && zeroStep == 2 {
+					delayedSample = reply
+					continue
+				}
+				if f.Command == 0x06 && zeroStep == 3 && len(delayedSample) > 0 {
+					reply = append(delayedSample, reply...)
+					delayedSample = nil
+				}
+			}
+			if _, err := p.Write(reply); err != nil {
 				return
 			}
 		}
