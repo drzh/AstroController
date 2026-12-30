@@ -33,12 +33,12 @@ func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply 
 		axis = "DEC"
 	}
 	count := uint32(f.Data[0])<<16 | uint32(f.Data[1])<<8 | uint32(f.Data[2])
-	return sampleReply{mount.TrackingSample{Axis: axis, RequestMS: sent.UnixMilli(), At: now.UnixMilli(), ElapsedMS: now.Sub(start).Milliseconds(), Count: count}, true}
+	return sampleReply{mount.TrackingSample{Axis: axis, RTTMS: now.Sub(sent).Milliseconds(), RequestMS: sent.UnixMilli(), At: now.UnixMilli(), ElapsedMS: now.Sub(start).Milliseconds(), Count: count}, true}
 }
 
 // Watch the idle socket for unsolicited bytes and EOF between sample pairs.
 // The single writer can issue RA zero while a position read is still pending.
-func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult) <-chan sampleReply {
+func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult, progress func(mount.JogResult)) <-chan sampleReply {
 	samples := make([]mount.TrackingSample, 0, 2*int((limit+time.Second)/(5*time.Second)))
 	out.Samples = &samples
 	end := start.Add(limit)
@@ -97,6 +97,12 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 					return nil
 				}
 				samples = append(samples, reply.sample)
+				if progress != nil {
+					snapshot := *out
+					immutable := append([]mount.TrackingSample(nil), samples...)
+					snapshot.Samples = &immutable
+					progress(snapshot)
+				}
 			}
 		}
 	}

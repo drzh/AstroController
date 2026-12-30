@@ -30,8 +30,22 @@ func (link *JogLink) Position(ctx context.Context, axis mount.Axis) (uint32, err
 	return celestron.JogPosition(ctx, link.Conn, protocol.RA+byte(axis))
 }
 
-func (link *JogLink) SiderealNorth(seconds int, stop <-chan struct{}, started func()) mount.JogResult {
-	return celestron.SiderealTrial(link.Conn, seconds, stop, started)
+func (link *JogLink) SiderealNorth(trial mount.SiderealTrial, stop <-chan struct{}, started func()) mount.JogResult {
+	// Only count complete writes after preflight. A failed write may leave
+	// no TX evidence even when the driver attempted a stop.
+	first := len(link.stream.frames)
+	result := celestron.RunSidereal(link.Conn, trial, stop, started)
+	for _, frame := range link.stream.frames[first:] {
+		if frame.Direction != "tx" {
+			continue
+		}
+		switch frame.Hex {
+		case "3b06201006000000c4", "3b06201107000000c2":
+			result.FirstStopTxAt = frame.At
+			return result
+		}
+	}
+	return result
 }
 
 func (link *JogLink) Jog(axis mount.Axis, positive bool, rate int, release <-chan struct{}, started func()) mount.JogResult {

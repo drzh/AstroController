@@ -99,13 +99,14 @@ func (f deviceFile) valid() bool {
 // Inspect has no controller or motor. Only the Android Inspect host supplies
 // a fixed SkyPortal connector. Profile addresses never enter the connector.
 type inspection struct {
-	jog      *safety.Supervisor
-	check    safety.ZeroCheck
-	open     transport.Open
-	scanning bool
-	mu       sync.Mutex
-	file     deviceFile
-	clients  map[string]*inspectionClient
+	jog           *safety.Supervisor
+	jogSimulation bool
+	check         safety.ZeroCheck
+	open          transport.Open
+	scanning      bool
+	mu            sync.Mutex
+	file          deviceFile
+	clients       map[string]*inspectionClient
 }
 
 type inspectionClient struct {

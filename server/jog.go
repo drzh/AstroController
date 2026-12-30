@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -61,6 +62,15 @@ func NewJog(port, path string, open transport.Open) (*Server, error) {
 	return app, nil
 }
 
+// NewSimulatedJog labels reports from the in-memory test harness.
+func NewSimulatedJog(port, path string, open transport.Open) (*Server, error) {
+	app, err := NewJog(port, path, open)
+	if err == nil {
+		app.inspect.jogSimulation = true
+	}
+	return app, err
+}
+
 func (s *Server) InterruptJog() {
 	if s.inspect != nil && s.inspect.jog != nil {
 		s.inspect.jog.HaltJog("interrupt")
@@ -68,6 +78,9 @@ func (s *Server) InterruptJog() {
 }
 
 type jogReport struct {
+	Source             string                       `json:"source"`
+	RateWordHex        string                       `json:"rateWordHex,omitempty"`
+	RateWordDecimal    uint32                       `json:"rateWordDecimal,omitempty"`
 	Stats              *trackingStats               `json:"trackingStats,omitempty"`
 	TargetArcsecPerSec float64                      `json:"targetArcsecPerSec,omitempty"`
 	EstimatedRA        *float64                     `json:"estimatedRaArcsecPerSec,omitempty"`
@@ -100,6 +113,10 @@ func describeJog(st safety.JogState) jogReport {
 	}
 	if st.Sidereal {
 		report.TargetArcsecPerSec = tracking.Sidereal
+		if st.Result.Attempted && (st.Trace == nil || transmitted(*st.Trace, mount.SiderealWord(st.RateProfile))) {
+			report.RateWordDecimal = mount.SiderealWord(st.RateProfile)
+			report.RateWordHex = fmt.Sprintf("0x%06X", report.RateWordDecimal)
+		}
 		report.Stats = measureTracking(st.Result, st.Before)
 		// The baseline precedes the user's start. Use the commanded interval
 		// for this estimate and retain the full sample interval in changes.
@@ -184,7 +201,12 @@ func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 		st := x.jog.JogStatus()
 		if st != old {
 			writeCtx, stop := context.WithTimeout(ctx, 400*time.Millisecond)
-			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": describeJog(st), "appVersion": Version})
+			report := describeJog(st)
+			report.Source = "skyportal"
+			if x.jogSimulation {
+				report.Source = "simulation"
+			}
+			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": report, "appVersion": Version})
 			stop()
 			if err != nil {
 				return
@@ -197,4 +219,18 @@ func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 		case <-tick.C:
 		}
 	}
+}
+
+// Distinguish an attempted start from an actual complete frame in the log.
+func transmitted(trace []mount.JogFrame, word uint32) bool {
+	if word == 0 {
+		return false
+	}
+	prefix := fmt.Sprintf("3b06201006%06x", word)
+	for _, f := range trace {
+		if f.Direction == "tx" && len(f.Hex) == 18 && f.Hex[:16] == prefix {
+			return true
+		}
+	}
+	return false
 }

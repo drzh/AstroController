@@ -2,8 +2,8 @@ const {test,expect}=require('@playwright/test')
 const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 
-async function openJog(page,info,mode='ok'){
- const child=spawn('go',['run','./tests/joghost.go',info.outputPath('data'),mode],{stdio:['pipe','pipe','inherit']})
+async function openJog(page,info,mode='ok',simulation={}){
+ const child=spawn('go',['run','./tests/joghost.go',info.outputPath('data'),mode],{stdio:['pipe','pipe','inherit'],env:{...process.env,...simulation}})
  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
  const by=id=>page.locator('#'+id)
  const status=(phase,timeout=5000)=>expect(page.locator('body')).toHaveAttribute('data-phase',phase,{timeout})
@@ -375,10 +375,10 @@ test('Northern sidereal test needs a fresh start, stops on B and measures both a
  expect(log.observation).toEqual({movement:'observed',stop:'observed_stop'})
  expect(log.preflightTrackingZero).toEqual({attempted:[true,true],ack:[true,true]})
  expect(log.result).toMatchObject({attempted:true,startAck:true,raZeroAck:true,decZeroAck:true})
- expect(log.trace).toHaveLength(42)
+ expect(log.trace).toHaveLength(48)
  expect(log.trace.filter(f=>f.direction==='tx').map(f=>f.hex)).toEqual([
   '3b032010fecf','3b032011fece','3b06201006000000c4','3b06201107000000c2',
-  '3b03201001cc','3b03201101cb','3b032010fecf','3b06201006003bb7d2',
+  '3b03201001cc','3b03201101cb','3b032010fecf','3b06201006003bb7d2','3b03201001cc','3b03201101cb',
   '3b06201006000000c4','3b06201107000000c2','3b03201001cc','3b03201101cb',
   '3b03201001cc','3b03201101cb'
  ])
@@ -444,7 +444,8 @@ test('Northern sidereal test clears rates at the foreground time limit and reche
  expect(log.changes[1].deltaCounts).toBe(0)
  expect(log.postChanges.map(p=>p.deltaCounts)).toEqual([0,0])
  expect(log.postChanges.every(p=>p.intervalMs>=5000)).toBe(true)
- expect(log.trace).toHaveLength(42)
+ expect(log.trace).toHaveLength(78)
+ expect(log.sampleCount).toBe(5)
  expect(log.observation).toEqual({movement:'unknown',stop:'unknown'})
  await page.screenshot({path:'test-results/jog-sidereal-report.png'})
  expect(errors).toEqual([])
@@ -648,6 +649,13 @@ test('lost in-motion sample stops both axes and blocks another trial',async({pag
  const log=JSON.parse(await by('log').textContent())
  expect(log.result).toMatchObject({sampleFault:true,raZeroAck:true,decZeroAck:true})
  expect(log.reason).toBe('sample_failed')
+ expect(log.stopRequestedAt).toBeLessThanOrEqual(log.firstStopTxAt)
+ expect(log.firstStopTxAt).toBe(log.trace.filter(f=>f.direction==='tx' && f.hex==='3b06201006000000c4')[1].at)
+ expect(log.firstStopTxAt).toBeLessThanOrEqual(log.raZeroAckAt)
+ expect(log.raZeroAckAt).toBeLessThanOrEqual(log.decZeroAckAt)
+ expect(log.stopVerificationCompletedAt-log.decZeroAckAt).toBeGreaterThanOrEqual(5000)
+ expect(log.anomalyCount).toBeGreaterThan(0)
+ expect(log.missingCount).toBeGreaterThan(0)
  expect(log.postChanges.map(p=>p.deltaCounts)).toEqual([0,0])
  expect(errors).toEqual([])
 })
@@ -704,3 +712,53 @@ async function armTrackingStage(by,status,seconds){
  await by('confirm').tap()
  await status('ready')
 }
+
+test('Experimental profiles lock at consent, A starts, B stops and comparison preserves both trials',async({page},info)=>{
+ test.setTimeout(40000)
+ const {by,status,native,errors}=await openJog(page,info,'timed_sidereal',{
+  JOG_SIM_BIAS_ARCSEC_S:'-0.14',JOG_SIM_STARTUP_MS:'160',JOG_SIM_RTT_MS:'24',JOG_SIM_NOISE_ARCSEC:'0.02'
+ })
+ await by('siderealMode').tap()
+ await expect(by('profile')).toHaveValue('Original')
+ await expect(by('word')).toContainText('0x003BB7')
+ await expect(by('profile')).toContainText('实验性')
+ await by('lang').tap()
+ await expect(by('profile')).toContainText('Experimental')
+ for(const [profile,word] of [['Calibration B',15401],['Calibration C',15402]]){
+  await by('profile').selectOption(profile)
+  await expect(by('word')).toContainText(String(word))
+  await by('arm').tap()
+  await expect(by('roundRate')).toContainText('Experimental')
+  await by('acceptMotion').check()
+  await by('confirm').tap()
+  await status('ready')
+  await expect(by('profile')).toBeDisabled()
+  await native(1)
+  await native(0)
+  await status('tracking')
+  await expect(by('stage')).toBeDisabled()
+  await expect(by('profile')).toBeDisabled()
+  if(word===15401)await expect(by('liveFit')).toContainText('n=3',{timeout:18000})
+  await native(2)
+  await native(0)
+  await status('done',9000)
+  await by('report').tap()
+  const log=JSON.parse(await by('log').textContent())
+  if(word===15401){
+   expect(log.steadyArcsecPerSec).toBeCloseTo(14.901,1)
+   expect(log.estimatedStartupMs).toBeGreaterThan(100)
+   expect(log.communicationLatency.meanRttMs).toBeGreaterThanOrEqual(23)
+   expect(log.communicationLatency.midpointArcsecPerSec).toBeGreaterThan(14)
+   expect(log.rateErrorPercent).toBeLessThan(-.5)
+  }
+  expect(log).toMatchObject({source:'simulation',rateProfile:profile,rateWordDecimal:word})
+  expect(log.trace.some(f=>f.direction==='tx' && f.hex.startsWith('3b0620100600'+word.toString(16)))).toBeTruthy()
+  await page.locator('#comparisons summary').tap()
+  await expect(by('history')).toContainText('Calibration B')
+  await expect(by('history')).toContainText(profile)
+  await expect(by('candidate')).toContainText('—')
+  await by('close').tap()
+  await expect(by('profile')).toBeEnabled()
+ }
+ expect(errors).toEqual([])
+})

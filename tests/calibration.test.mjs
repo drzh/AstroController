@@ -1,0 +1,56 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync,readdirSync} from 'node:fs'
+import {summarize,recommend,words} from '../web/jog/calibration.mjs'
+
+test('archived v0.7.1 through v0.7.3 trials retain their source and original profile',()=>{
+ const dir='docs/acceptance/'
+ const versions=new Set()
+ for(const file of readdirSync(dir).filter(name=>name.endsWith('_sidereal_north.txt'))){
+  const log=JSON.parse(readFileSync(dir+file))
+  if(!/^0\.7\.[123]$/.test(log.appVersion))continue
+  versions.add(log.appVersion)
+  const row=summarize(log)
+  assert.equal(row.profile,'Original')
+  assert.equal(row.source,'skyportal')
+  assert.equal(row.clean,false)
+  if(log.appVersion==='0.7.3')assert.equal(row.stopped,true)
+  for(const frame of log.trace){
+   const raw=Buffer.from(frame.hex,'hex')
+   assert.equal(raw[0],0x3b)
+   assert.equal(raw[1]+3,raw.length)
+   assert.equal(raw.subarray(1).reduce((a,b)=>a+b,0)%256,0)
+  }
+ }
+ assert.deepEqual([...versions].sort(),['0.7.1','0.7.2','0.7.3'])
+})
+
+// Synthetic records exercise real-source filtering only. Never export them.
+function example(profile='Calibration B'){
+ return {scenario:'sidereal_north',source:'skyportal',armedAt:1,reason:'limit',phase:'done',
+  seconds:60,rateProfile:profile,rateWordDecimal:words.get(profile),
+  result:{commandIntervalMs:59800,startAck:true,raZeroAck:true,decZeroAck:true,zeroAttempts:[1,1]},
+  postChanges:[0,1].map(()=>({deltaCounts:0,intervalMs:5050})),changes:[{}, {deltaCounts:0}],
+  trackingStats:{steadyArcsecPerSec:15.041,fitResidualRmsArcsec:.1,sampleCount:11,positions:[{axis:'DEC',actualArcsec:0}],anomalyCount:0,missingCount:0}}
+}
+test('unknown stops, communication faults, drift and simulation cannot nominate a candidate',()=>{
+ assert.equal(recommend([summarize(example())]),'Calibration B')
+ for(const mutate of [
+  l=>l.source='simulation',l=>l.reason='interrupt',l=>l.result.raZeroAck=false,
+  l=>l.result.decZeroAck=false,l=>l.postChanges[0]=null,l=>l.postChanges[1].deltaCounts=1,
+  l=>l.result.sampleFault=true,l=>l.trackingStats.missingCount=1,l=>l.trackingStats.anomalyCount=1,
+  l=>l.trackingStats.positions[0].actualArcsec=.1,l=>l.result.zeroAttempts[0]++,
+  l=>l.observation={stop:'continued'},l=>l.result.commandIntervalMs=30000,l=>l.rateWordDecimal=0
+ ]){
+  const log=example()
+  mutate(log)
+  assert.equal(recommend([summarize(log)]),null,String(mutate))
+ }
+})
+test('duration, duplicate exports and repeatability affect comparison without changing defaults',()=>{
+ const b=summarize(example()),c=summarize(example('Calibration C'))
+ const long={...c,duration:299.8,count:59,percent:.01}
+ assert.equal(recommend([b,b,long]),c.profile)
+ assert.equal(recommend([b,long,{...long,id:2,percent:-.12}]),b.profile)
+ assert.equal(words.get('Original'),15287)
+})

@@ -69,22 +69,31 @@ func SiderealNorth(conn net.Conn, stop <-chan struct{}, started func()) mount.Jo
 }
 
 func SiderealTrial(conn net.Conn, seconds int, stop <-chan struct{}, started func()) mount.JogResult {
-	limit := mount.SiderealLimit(seconds)
+	return RunSidereal(conn, mount.SiderealTrial{Seconds: seconds, Profile: "Original"}, stop, started)
+}
+
+func RunSidereal(conn net.Conn, trial mount.SiderealTrial, stop <-chan struct{}, started func()) mount.JogResult {
+	word := mount.SiderealWord(trial.Profile)
+	if word == 0 {
+		return mount.JogResult{}
+	}
+	limit := mount.SiderealLimit(trial.Seconds)
 	if limit == 0 {
 		return mount.JogResult{}
 	}
-	start, _ := (protocol.Frame{From: protocol.App, To: protocol.RA, Command: 0x06, Data: []byte{0, 0x3b, 0xb7}}).Encode()
+	start, _ := (protocol.Frame{From: protocol.App, To: protocol.RA, Command: 0x06, Data: []byte{byte(word >> 16), byte(word >> 8), byte(word)}}).Encode()
 	ra, _ := trackingZeroFrame(protocol.RA)
 	dec, _ := trackingZeroFrame(protocol.DEC)
 	first, _ := ra.Encode()
 	second, _ := dec.Encode()
 	return runMotion(conn, motionFrames{
 		start: start, stop: first, second: second,
-		limit: limit, sample: seconds > 30, tracking: true, zeroTimeout: 2 * time.Second,
+		limit: limit, progress: trial.Progress, sample: true, tracking: true, zeroTimeout: 2 * time.Second,
 	}, stop, started)
 }
 
 type motionFrames struct {
+	progress            func(mount.JogResult)
 	sample, tracking    bool
 	start, stop, second []byte
 	limit, zeroTimeout  time.Duration
@@ -132,7 +141,7 @@ func runMotion(conn net.Conn, frames motionFrames, release <-chan struct{}, star
 				// Watch for EOF or unsolicited bytes during the hold. Never
 				// consume a stop response while this monitor is active.
 				if frames.sample {
-					samplePending = sampleHold(conn, r, startTime, frames.limit, release, &out)
+					samplePending = sampleHold(conn, r, startTime, frames.limit, release, &out, frames.progress)
 				} else if conn.SetReadDeadline(startTime.Add(frames.limit)) == nil {
 					lost := make(chan struct{})
 					go func() { _, _ = r.Peek(1); close(lost) }()

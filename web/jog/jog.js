@@ -1,8 +1,15 @@
+import {words,hex,summarize,recommend} from './calibration.mjs'
 import {openLab,configureLab,labInput} from './lab-ui.js'
 import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ original:['原始 Original','Original'],experimental:['实验性 · Experimental','Experimental'],
+ compare:['本次会话 · 对照结果','Compare session trials'],
+ suggest:['建议复测（不自动应用）','Retest candidate (manual only)'],
+ excluded:['仅供参考','Reference only'],sampleN:['稳态样本','Fit samples'],
+ positionError:['累计误差','Travel error'],verified:['双轴回执及复测 ✓','Both ACKs + recheck ✓'],
+ incomplete:['停止证据不全','Stop evidence incomplete'],
  recover:['断电后解锁','Unlock after power cycle'],
  cutPower:['停止未确认。立即物理断电。恢复供电后确认双轴静止、跟踪关闭。','Stop unconfirmed. Cut mount power now. After restoring power, verify both axes are stationary and tracking is off.'],
  powerCycled:['我已切断并恢复赤道仪电源，确认双轴静止且跟踪关闭。','I cycled mount power and verified both axes are stationary with tracking off.'],
@@ -126,6 +133,33 @@ const t=id=>{
  const text=strings[id][lang==='zh'?0:1]
  return id==='trackLimit' || id==='trackConsent'?text.replace('30',$('stage').value):text
 }
+const historyRows=new Map()
+for(const name of words.keys())$('profile').add(new Option(name,name))
+function rateLabel(name){
+ return name==='Original'?t('original'):t('experimental')+' '+name.slice(-1)
+}
+function wordLabel(name){
+ const word=words.get(name)
+ return hex(word)+' · '+word
+}
+function values(row){
+ const number=(x,n)=>Number.isFinite(x)?x.toFixed(n):'—'
+ return number(row.rate,5)+'″/s · '+number(row.percent,4)+'% · '+number(row.error,2)+'″ · RMS '+number(row.rms,2)+'″'
+}
+function compareTrials(log){
+ const row=summarize(log)
+ historyRows.set(row.id,row)
+ const rows=Array.from(historyRows.values()).reverse()
+ const best=recommend(rows)
+ $('candidate').textContent=t('suggest')+' · '+(best||'—')
+ $('history').textContent=''
+ for(const r of rows){
+  const line=document.createElement('p')
+  line.textContent=[r.source,r.profile,hex(words.get(r.profile)),r.duration.toFixed(3)+' s',values(r),
+   t('sampleN')+' '+(r.count??0),t(r.stopped?'verified':'incomplete'),r.clean?'':t('excluded')].filter(Boolean).join(' · ')
+  $('history').appendChild(line)
+ }
+}
 let selectedRate=6,zeroMode=false,siderealMode=false
 const rateButtons=[]
 for(let rate=1;rate<=9;rate++){
@@ -186,7 +220,7 @@ function setLabel(selector,name){
  el.textContent=t(name)
 }
 function configureMode(){
- $('mode').textContent=t(siderealMode?'liveTrack':zeroMode?'liveZero':'real')
+ $('mode').textContent=t(siderealMode && state.source==='simulation'?'lab':siderealMode?'liveTrack':zeroMode?'liveZero':'real')
  $('siderealMode').hidden=zeroMode
  $('siderealMode').textContent=t(siderealMode?'returnJog':'sidereal')
  $('switchMode').hidden=siderealMode
@@ -274,15 +308,24 @@ function paintSidereal(phase){
  const [label,note]=siderealStatus(phase)
  $('phase').textContent=t(label)
  $('note').textContent=t(note)
- $('stage').disabled=waiting || engaged() || state.phase==='fault' || !online
- if(phase==='locked' && !state.reason && Number($('stage').value)>30)$('note').textContent=t('stageInfo')
+ $('profile').disabled=$('stage').disabled=waiting || engaged() || state.phase==='fault' || !online || observedProblem() || $('verify').open
+ for(const opt of $('profile').options){
+  const label=rateLabel(opt.value)
+  if(opt.text!==label)opt.text=label
+ }
+ $('word').textContent=wordLabel($('profile').value)
+ const stats=sameMode() && state.rateProfile===$('profile').value && state.seconds===Number($('stage').value)?state.trackingStats:null
+ const speed=stats?.steadyArcsecPerSec
+ $('liveFit').textContent=(speed==null?'—':speed.toFixed(4)+'″/s · '+stats.rateErrorPercent.toFixed(3)+'%')+
+  ' · Δ '+(stats?.positions?.length?stats.cumulativeErrorArcsec.toFixed(2)+'″':'—')+' · n='+(stats?.sampleCount??0)
+ if(phase==='locked' && !state.reason)$('note').textContent=t('stageInfo')
  $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
  const current=sameMode()?state:null
  for(const [i,id] of ['ra','dec'].entries()){
   const version=current?.versions[i]
   const result=current?.result
   let ack=''
-  if(result?.attempted)ack=t(result[id+'ZeroAck']?'ack':'lost')
+  if(result?.zeroAt)ack=t(result[id+'ZeroAck']?'ack':'lost')
   else if(current?.trackingZeroAttempted[i])ack=t(current.trackingZeroAck[i]?'pre':'lost')
   $(id).textContent=[version||'—',ack].filter(Boolean).join(' · ')
  }
@@ -485,11 +528,11 @@ $('confirmRecovery').onclick=e=>{
  send('recover_power_cycle',{powerCycled:true,stationary:true})
  $('recoverDialog').close()
 }
-$('stage').onchange=()=>translate()
+$('profile').onchange=$('stage').onchange=()=>translate()
 $('arm').onclick=()=>{
  if(siderealMode)configureMode()
  $('acceptMotion').checked=false
- $('roundRate').textContent=siderealMode?t('trackLimit'):zeroMode?t('followTime'):t('rate')+' '+selectedRate+' · '+t('limit')
+ $('roundRate').textContent=siderealMode?[t('trackLimit'),rateLabel($('profile').value),wordLabel($('profile').value)].join(' · '):zeroMode?t('followTime'):t('rate')+' '+selectedRate+' · '+t('limit')
  $('confirm').disabled=true
  $('verify').showModal()
 }
@@ -504,7 +547,7 @@ $('confirm').onclick=e=>{
  $('movement').value=$('stopped').value='unknown'
  waiting=true
  const conditions={clear:accepted,power:accepted,exclusive:accepted,stationary:accepted}
- if(siderealMode)send('arm_sidereal',{...conditions,acceptSidereal:accepted,seconds:Number($('stage').value)})
+ if(siderealMode)send('arm_sidereal',{...conditions,acceptSidereal:accepted,rateProfile:$('profile').value,seconds:Number($('stage').value)})
  else if(zeroMode)send('tracking_zero',{...conditions,acceptTrackingZero:accepted})
  else send('arm',{...conditions,rate:selectedRate,acceptMotion:accepted})
  paint()
@@ -524,7 +567,7 @@ function updateReport(){
  $('reportNote').textContent=t(warning?'warning':siderealMode?'trackNote':zeroMode?'zeroCaution':'reportHint')
  const start=new Date(state.armedAt)
  const scenario=siderealMode?'sidereal_north':zeroMode?'tracking_zero':'jog_once'
- const log={source:'skyportal',scenario,appVersion:version,startedAtUtc:start.toISOString(),...state}
+ const log={scenario,appVersion:version,startedAtUtc:start.toISOString(),...state}
  $('share').textContent=t('share')+' · '+start.toLocaleString()
  if(zeroMode){
   delete log.rate
@@ -534,6 +577,17 @@ function updateReport(){
  }else if(siderealMode){
   delete log.rate
   delete log.preflight
+  const {firstStopTxAt,raZeroAckAt,decZeroAckAt,trackingSamples}=log.result
+  Object.assign(log,{firstStopTxAt,raZeroAckAt,decZeroAckAt,trackingSamples})
+  const stats=log.trackingStats
+  if(stats){
+   if(!stats.positions?.length)stats.cumulativeErrorArcsec=null
+   if(stats.steadyArcsecPerSec==null){
+    for(const key of ['rateErrorArcsecPerSec','rateErrorPercent','fitResidualRmsArcsec','maxResidualArcsec','startupOffsetArcsec'])stats[key]=null
+   }
+   for(const key of ['communicationLatency','sampleCount','estimatedStartupMs','steadyArcsecPerSec','cumulativeErrorArcsec','anomalyCount','missingCount'])log[key]=stats[key]??null
+   for(const key of ['rateErrorArcsecPerSec','rateErrorPercent','fitResidualRmsArcsec','maxResidualArcsec'])log[key]=stats.steadyArcsecPerSec==null?null:stats[key]
+  }
   log.preflightTrackingZero={attempted:log.trackingZeroAttempted,ack:log.trackingZeroAck}
   delete log.trackingZeroAttempted
   delete log.trackingZeroAck
@@ -546,6 +600,7 @@ function updateReport(){
   log.observation={movement,stop}
  }
  $('log').textContent=JSON.stringify(log,null,2)
+ if(siderealMode && log.result.attempted)compareTrials(log)
  paint()
 }
 $('movement').onchange=$('stopped').onchange=updateReport
@@ -595,6 +650,8 @@ $('report').onclick=()=>{
  $('reportTitle').textContent=t('report')
  $('reportMessage').textContent=t('reportEmpty')
  $('reportMessage').hidden=available
+ $('comparisons').hidden=!available || !siderealMode || !state.result.attempted
+ $('comparisons').open=false
  $('raw').open=false
  $('raw').hidden=$('share').hidden=!available
  $('log').textContent=''
@@ -616,10 +673,11 @@ $('report').onclick=()=>{
   if(siderealMode && state.result.attempted){
    const estimate=state.estimatedRaArcsecPerSec
    const text=estimate==null?'—':estimate.toFixed(3)+'″/s'
-   $('reportMessage').textContent=t('estimate')+'  '+text+' · '+t('targetRate')+'  +15.041″/s'
+   $('reportMessage').textContent=t('estimate')+'  '+text+' · '+t('targetRate')+'  +15.041067″/s · '+state.rateProfile+' '+(state.rateWordHex||'—')
    const stats=state.trackingStats
    if(stats){
     const steady=stats.steadyArcsecPerSec
+    if(steady!=null)$('reportMessage').textContent+=' · '+stats.rateErrorPercent.toFixed(4)+'% · '+t('positionError')+' '+stats.cumulativeErrorArcsec.toFixed(2)+'″ · RMS '+stats.fitResidualRmsArcsec.toFixed(2)+'″'
     const delay=stats.estimatedStartupMs
     const duration=stats.estimatedMotionMs
     $('reportMessage').textContent+=' · '+t('steady')+' '+(steady==null?'—':steady.toFixed(4)+'″/s')+
@@ -676,6 +734,7 @@ async function init(){
     version=data.appVersion
     siderealMode=Boolean(data.jog.siderealNorth)
     zeroMode=Boolean(data.jog.trackingZero)
+    if(data.jog.rateProfile && data.jog.phase!=='done')$('profile').value=data.jog.rateProfile
     if(data.jog.seconds)$('stage').value=data.jog.seconds
     online=true
    }catch{socket.close();return}
@@ -687,6 +746,10 @@ async function init(){
    $('movement').value=$('stopped').value='unknown'
   }
   if(next.generation!==state.generation || next.phase==='locked' || next.phase==='fault' || next.phase==='done')waiting=false
+  if(next.phase!==state.phase && next.siderealNorth && next.result.attempted && ['done','fault'].includes(next.phase)){
+   const row=summarize({...next,scenario:'sidereal_north'})
+   historyRows.set(row.id,row)
+  }
   state=next
   translate()
  }

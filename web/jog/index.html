@@ -48,12 +48,14 @@
    <option value="30">30 s</option><option value="60">60 s</option>
    <option value="120">120 s</option><option value="300">300 s</option>
   </select></div>
-  <div class="row"><span data-i="targetRate"></span><b>RA +15.041″/s · DEC 0</b></div>
+  <div class="row"><select id="profile" aria-label="速率 / Rate"></select><output id="word"></output></div>
+  <div class="row"><span data-i="targetRate"></span><b>RA +15.041067″/s · DEC 0</b></div>
   <div class="boards">
    <div class="row"><span data-i="runDelta"></span><output id="runCounts">—</output></div>
    <div class="row"><span data-i="afterDelta"></span><output id="driftCounts">—</output></div>
    <div class="row"><span data-i="estimate"></span><output id="estimate">—</output></div>
   </div>
+  <div class="row"><span data-i="steady"></span><output id="liveFit"></output></div>
   <button class="primary" id="startTrack" disabled data-i="startTrack"></button>
  </section>
  <section id="zeroPanel" hidden>
@@ -119,6 +121,7 @@
  </div>
  <p id="reportNote"></p>
  <a href="/share" id="share" data-i="share"></a>
+ <details id="comparisons" hidden><summary data-i="compare"></summary><p id="candidate"></p><div id="history"></div></details>
  <details id="raw"><summary data-i="frames"></summary><pre id="log"></pre></details>
 </dialog>
 <dialog id="lab">

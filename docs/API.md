@@ -171,3 +171,11 @@ arm_sidereal 可带 seconds，省略或 0 沿用 30 秒。v0.7.3 接受 30、60�
 - result.zeroAttempts 按 RA、DEC 顺序记录恒星跟踪停止的写入尝试数，含重试。各轴回执按其零速回显独立确认。超时前收到有效的另一轴回执时也会记录。采样出错仍在 sampleFault 中保留。
 - powerCycleRequired 表示停止未确认或安全记录未能清除。WebSocket 重连沿用锁定。服务器重启时读取同一应用目录下的持久记录。
 - 本地已认证控制连接可发送 recover_power_cycle，须使用当前 generation、有效 seq 和 sentAt，显式确认 powerCycled=true 及 stationary=true。界面要求先实际切断赤道仪电源，恢复后检查双轴静止、跟踪关闭。该操作只解除应用锁定。
+
+### v0.7.4 短测速率与日志
+
+仅 `arm_sidereal` 可选 `rateProfile`，省略沿用 Original，其他合法值为 Calibration A、Calibration B、Calibration C。禁止传寄存器值。启动、续租不能改档，停止优先。四档均在 0.5 秒起每 5 秒依次采两轴。
+
+日志沿用 `scenario=sidereal_north`。实机 source 为 skyportal，内存测试端标记 simulation。保留 result、trace、trackingStats、estimatedRaArcsecPerSec。完整 TX 确认后报告 rateWordHex 和 rateWordDecimal。trackingSamples 中 requestAt、sampleAt 是请求和回复的 Unix 毫秒，elapsedMs 是自启动起的单调时间差，rttMs 为往返耗时。communicationLatency 对比三种时间基准。sampleCount 只计稳态 RA 拟合点。详见[统计定义](PROTOCOL.md#v074-恒星校准)。
+
+stopRequestedAt 取首个停止请求（含驱动自身故障），firstStopTxAt 取预检后首条完整停止 TX，raZeroAckAt 和 decZeroAckAt 取各自匹配的 ACK，stopVerificationCompletedAt 取停后第二对位置读完时刻。未发生的事件不补造时间。完成复测仍须检查 postChanges。v0.7.1～0.7.3 缺省速率名的日志按 Original 显示，缺少新字段的记录只供对照。

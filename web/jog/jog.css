@@ -132,3 +132,10 @@ body.fallback main{pointer-events:none}
  #lab button,#lab a{padding:.35em .55em}
  #lab td,#lab th{padding:.15em}
 }
+#profile{min-width:0;max-width:59%}
+#siderealPanel{gap:.24em}
+#siderealPanel .boards{gap:.18em;padding:.4em .6em}
+#liveFit,#profile,#word{font-size:.9em}
+#candidate{color:var(--act)}
+#history p{padding:.4em;border-bottom:1px solid var(--line)}
+@media(max-height:420px){#siderealPanel select{padding:2px}#siderealPanel{font-size:.94em}}

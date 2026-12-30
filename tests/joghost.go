@@ -8,16 +8,24 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"astrocontroller/core/protocol"
 	"astrocontroller/core/tracking"
 	"astrocontroller/server"
 )
+
+// Optional fault injection for the timed_sidereal in-memory peer.
+func parameter(key string) float64 {
+	value, _ := strconv.ParseFloat(os.Getenv("JOG_SIM_"+key), 64)
+	return value
+}
 
 func fixture(context.Context) (net.Conn, error) {
 	c, p := net.Pipe()
@@ -30,6 +38,12 @@ func fixture(context.Context) (net.Conn, error) {
 		axis := byte(0)
 		var trackingStart time.Time
 		var tracked uint32
+		rng := rand.New(rand.NewSource(74))
+		position := func() uint32 {
+			t := math.Max(0, time.Since(trackingStart).Seconds()-parameter("STARTUP_MS")/1000)
+			arcsec := t*(tracking.Sidereal+parameter("BIAS_ARCSEC_S")) + rng.NormFloat64()*parameter("NOISE_ARCSEC")
+			return (0xfffffe + uint32(int64(math.Round(arcsec*(1<<24)/1296000)))) & 0xffffff
+		}
 		var delayedSample []byte
 		for {
 			f, err := protocol.ReadStrict(r)
@@ -51,7 +65,7 @@ func fixture(context.Context) (net.Conn, error) {
 			}
 			switch f.Command {
 			case 0x06, 0x07:
-				if f.Command == 0x06 && f.To == protocol.RA && string(f.Data) == "\x00\x3b\xb7" {
+				if f.Command == 0x06 && f.To == protocol.RA && (string(f.Data) == "\x00\x3b\xb7" || string(f.Data) == "\x00\x3c\x28" || string(f.Data) == "\x00\x3c\x29" || string(f.Data) == "\x00\x3c\x2a") {
 					if zeroStep != 2 || positions != 2 || moving {
 						return
 					}
@@ -65,8 +79,7 @@ func fixture(context.Context) (net.Conn, error) {
 				}
 				zeroStep++
 				if zeroStep == 3 && !trackingStart.IsZero() {
-					counts := math.Round(time.Since(trackingStart).Seconds() * tracking.Sidereal * (1 << 24) / 1296000)
-					tracked = (0xfffffe + uint32(counts)) & 0xffffff
+					tracked = position()
 				}
 				if os.Args[2] == "lost_tracking_stop" && zeroStep == 3 {
 					return
@@ -89,8 +102,7 @@ func fixture(context.Context) (net.Conn, error) {
 						return
 					case "timed_sidereal":
 						if zeroStep == 2 {
-							counts := math.Round(time.Since(trackingStart).Seconds() * tracking.Sidereal * (1 << 24) / 1296000)
-							tracked = (0xfffffe + uint32(counts)) & 0xffffff
+							tracked = position()
 						}
 						data = []byte{byte(tracked >> 16), byte(tracked >> 8), byte(tracked)}
 					case "tracking_drift":
@@ -120,6 +132,9 @@ func fixture(context.Context) (net.Conn, error) {
 					delayedSample = nil
 				}
 			}
+			if f.Command == protocol.Position && moving && zeroStep == 2 {
+				time.Sleep(time.Duration(parameter("RTT_MS")) * time.Millisecond)
+			}
 			if _, err := p.Write(reply); err != nil {
 				return
 			}
@@ -134,7 +149,7 @@ func main() {
 	}
 	defer l.Close()
 	_, port, _ := net.SplitHostPort(l.Addr().String())
-	app, err := server.NewJog(port, filepath.Join(os.Args[1], "prefs.json"), fixture)
+	app, err := server.NewSimulatedJog(port, filepath.Join(os.Args[1], "prefs.json"), fixture)
 	if err != nil {
 		panic(err)
 	}

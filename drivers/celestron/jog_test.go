@@ -166,7 +166,7 @@ func TestJogRates(t *testing.T) {
 }
 
 func TestTrackingSampleStopPriority(t *testing.T) {
-	for _, mode := range []string{"stop_pending", "timeout", "bad_checksum", "coalesced_late", "ra_retry", "late_ra_during_dec", "ra_lost"} {
+	for _, mode := range []string{"late_dec_150514", "stop_pending", "timeout", "bad_checksum", "coalesced_late", "ra_retry", "late_ra_during_dec", "ra_lost"} {
 		t.Run(mode, func(t *testing.T) {
 			client, peer := net.Pipe()
 			defer peer.Close()
@@ -197,6 +197,10 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 				close(stop)
 				peer.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 			}
+			if mode == "late_dec_150514" {
+				reply(position + "3b061020010227fba5")
+				read("3b03201101cb")
+			}
 			if mode == "bad_checksum" {
 				reply(position + "3b06102001fffffe00")
 			}
@@ -219,6 +223,8 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 				// The captured position pair and zero pair can arrive in one read.
 				// An ACK without a matching echo and repeated position pairs are ignored.
 				reply("3b0410200601c5" + positionPair + positionPair + raPair)
+			case "late_dec_150514":
+				reply("3b03201101cb3b06112001290efd94" + raPair)
 			case "timeout":
 				reply(raPair)
 			}
@@ -247,5 +253,24 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func TestSiderealProfiles(t *testing.T) {
+	for profile, want := range map[string]string{"Original": "3b06201006003bb7d2", "Calibration A": "3b06201006003c2860", "Calibration B": "3b06201006003c295f", "Calibration C": "3b06201006003c2a5e", "0x003C29": "", "Calibration D": "", "": ""} {
+		client, peer := net.Pipe()
+		peer.SetDeadline(time.Now().Add(time.Second))
+		done := make(chan mount.JogResult, 1)
+		go func() {
+			done <- celestron.RunSidereal(client, mount.SiderealTrial{Seconds: 60, Profile: profile}, make(chan struct{}), func() {})
+			client.Close()
+		}()
+		b := make([]byte, 9)
+		n, _ := io.ReadFull(peer, b)
+		peer.Close()
+		out := <-done
+		if hex.EncodeToString(b[:n]) != want || out.Attempted != (want != "") {
+			t.Fatalf("%s: %x %+v", profile, b[:n], out)
+		}
 	}
 }

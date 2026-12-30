@@ -15,6 +15,7 @@ const zeroObservationWindow = 5 * time.Second
 type OpenJog func(context.Context) (mount.JogDevice, error)
 
 type JogInput struct {
+	RateProfile        string `json:"rateProfile,omitempty"`
 	PowerCycled        bool   `json:"powerCycled,omitempty"`
 	Seconds            int    `json:"seconds,omitempty"`
 	AcceptSidereal     bool   `json:"acceptSidereal"`
@@ -58,31 +59,33 @@ func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareI
 }
 
 type JogState struct {
-	PowerCycleRequired bool                  `json:"powerCycleRequired,omitempty"`
-	Seconds            int                   `json:"seconds,omitempty"`
-	Sidereal           bool                  `json:"siderealNorth,omitempty"`
-	FirmwareIssue      *FirmwareIssue        `json:"firmwareIssue,omitempty"`
-	TrackingZero       bool                  `json:"trackingZero,omitempty"`
-	ZeroAttempted      [2]bool               `json:"trackingZeroAttempted"`
-	ZeroAck            [2]bool               `json:"trackingZeroAck"`
-	FollowUp           [2]*mount.JogPosition `json:"followUp"`
-	Rate               int                   `json:"rate"`
-	ArmedAt            int64                 `json:"armedAt,omitempty"`
-	PressedAt          int64                 `json:"pressedAt,omitempty"`
-	StopRequestedAt    int64                 `json:"stopRequestedAt,omitempty"`
-	Before             [2]*mount.JogPosition `json:"before"`
-	After              [2]*mount.JogPosition `json:"after"`
-	PositionIssue      string                `json:"positionIssue,omitempty"`
-	Trace              *[]mount.JogFrame     `json:"trace,omitempty"`
-	Generation         uint64                `json:"generation"`
-	Phase              string                `json:"phase"`
-	Motion             string                `json:"motion"`
-	Reason             string                `json:"reason,omitempty"`
-	Direction          string                `json:"direction,omitempty"`
-	Versions           [2]string             `json:"versions"`
-	Preflight          [2]bool               `json:"preflight"`
-	RemainingMS        int64                 `json:"remainingMs"`
-	Result             mount.JogResult       `json:"result"`
+	RateProfile                 string                `json:"rateProfile,omitempty"`
+	StopVerificationCompletedAt int64                 `json:"stopVerificationCompletedAt,omitempty"`
+	PowerCycleRequired          bool                  `json:"powerCycleRequired,omitempty"`
+	Seconds                     int                   `json:"seconds,omitempty"`
+	Sidereal                    bool                  `json:"siderealNorth,omitempty"`
+	FirmwareIssue               *FirmwareIssue        `json:"firmwareIssue,omitempty"`
+	TrackingZero                bool                  `json:"trackingZero,omitempty"`
+	ZeroAttempted               [2]bool               `json:"trackingZeroAttempted"`
+	ZeroAck                     [2]bool               `json:"trackingZeroAck"`
+	FollowUp                    [2]*mount.JogPosition `json:"followUp"`
+	Rate                        int                   `json:"rate"`
+	ArmedAt                     int64                 `json:"armedAt,omitempty"`
+	PressedAt                   int64                 `json:"pressedAt,omitempty"`
+	StopRequestedAt             int64                 `json:"stopRequestedAt,omitempty"`
+	Before                      [2]*mount.JogPosition `json:"before"`
+	After                       [2]*mount.JogPosition `json:"after"`
+	PositionIssue               string                `json:"positionIssue,omitempty"`
+	Trace                       *[]mount.JogFrame     `json:"trace,omitempty"`
+	Generation                  uint64                `json:"generation"`
+	Phase                       string                `json:"phase"`
+	Motion                      string                `json:"motion"`
+	Reason                      string                `json:"reason,omitempty"`
+	Direction                   string                `json:"direction,omitempty"`
+	Versions                    [2]string             `json:"versions"`
+	Preflight                   [2]bool               `json:"preflight"`
+	RemainingMS                 int64                 `json:"remainingMs"`
+	Result                      mount.JogResult       `json:"result"`
 }
 
 type jogControl struct {
@@ -149,7 +152,9 @@ func (s *Supervisor) haltJogLocked(reason string) {
 	if j.state.Phase == "stopping" {
 		return
 	}
-	j.state.StopRequestedAt = s.now().UnixMilli()
+	if j.state.StopRequestedAt == 0 {
+		j.state.StopRequestedAt = s.now().UnixMilli()
+	}
 	j.state.Phase = "stopping"
 	j.state.Reason = reason
 	j.state.Generation++
@@ -236,20 +241,24 @@ func (s *Supervisor) JogInput(in JogInput) error {
 	if sidereal && in.Seconds == 0 {
 		in.Seconds = 30
 	}
+	if sidereal && in.RateProfile == "" {
+		in.RateProfile = "Original"
+	}
+	validProfile := (sidereal && mount.SiderealWord(in.RateProfile) != 0) || (!sidereal && in.RateProfile == "")
 	validStage := (sidereal && mount.SiderealLimit(in.Seconds) > 0) || (!sidereal && in.Seconds == 0)
-	if validStage && (manual || trackingZero || sidereal) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
+	if validProfile && validStage && (manual || trackingZero || sidereal) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
 		ctx, cancel := context.WithCancel(context.Background())
 		run := &jogRun{
 			begin: make(chan struct{}), stop: make(chan struct{}), recheck: make(chan struct{}),
 			done: make(chan struct{}), last: in.Seq, cancel: cancel,
 		}
-		j.state = JogState{Phase: "checking", Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
+		j.state = JogState{Phase: "checking", RateProfile: in.RateProfile, Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
 		go s.jogWorker(ctx, run, trackingZero, sidereal, in.Seconds)
 		go s.jogWatch(run)
 		return nil
 	}
-	if in.Seconds == 0 && j.run != nil && !j.state.TrackingZero && in.Seq > j.run.last && in.Rate == 0 &&
+	if in.RateProfile == "" && in.Seconds == 0 && j.run != nil && !j.state.TrackingZero && in.Seq > j.run.last && in.Rate == 0 &&
 		!in.AcceptMotion && !in.AcceptTrackingZero && !in.AcceptSidereal {
 		j.run.last = in.Seq
 		if j.state.Sidereal && in.Direction == "" {
@@ -506,7 +515,24 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		}
 	}
 	if sidereal {
-		result = dev.SiderealNorth(seconds, run.stop, started)
+		trial := mount.SiderealTrial{Seconds: seconds, Profile: s.JogStatus().RateProfile}
+		trial.Progress = func(snapshot mount.JogResult) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.jog.state.Phase == "tracking" {
+				s.jog.state.Result = snapshot
+			}
+		}
+		result = dev.SiderealNorth(trial, run.stop, started)
+		// The driver can initiate shutdown before the supervisor sees a fault.
+		if result.ZeroMS > 0 {
+			s.mu.Lock()
+			st := &s.jog.state
+			if st.StopRequestedAt == 0 || st.StopRequestedAt > result.ZeroMS {
+				st.StopRequestedAt = result.ZeroMS
+			}
+			s.mu.Unlock()
+		}
 	} else {
 		result = dev.Jog(axis, dir == "ra+" || dir == "dec+", rate, run.stop, started)
 	}
@@ -653,5 +679,8 @@ func (s *Supervisor) sampleTrackingStop(ctx context.Context, run *jogRun, dev mo
 	if !s.readPositions(ctx, dev, followUp, mount.RA) {
 		return "position_failed"
 	}
+	s.mu.Lock()
+	s.jog.state.StopVerificationCompletedAt = s.now().UnixMilli()
+	s.mu.Unlock()
 	return "sampled"
 }

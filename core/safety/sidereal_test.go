@@ -37,11 +37,11 @@ func (d *siderealDevice) Position(ctx context.Context, axis mount.Axis) (uint32,
 	return n, err
 }
 
-func (d *siderealDevice) SiderealNorth(seconds int, stop <-chan struct{}, started func()) mount.JogResult {
+func (d *siderealDevice) SiderealNorth(trial mount.SiderealTrial, stop <-chan struct{}, started func()) mount.JogResult {
 	if d.versionCalls != 3 || len(d.positions) != 2 || d.trials != 0 {
 		panic("invalid start")
 	}
-	if d.fail == "sample_fault" && seconds != 60 {
+	if d.fail == "sample_fault" && trial.Seconds != 60 {
 		panic("stage changed")
 	}
 	d.trials++
@@ -59,6 +59,7 @@ func TestSiderealConsent(t *testing.T) {
 	now := time.UnixMilli(1798599403201)
 	for _, change := range []func(*JogInput){
 		func(in *JogInput) { in.AcceptSidereal = false },
+		func(in *JogInput) { in.RateProfile = "0x003C29" },
 		func(in *JogInput) { in.Seconds = 119 },
 		func(in *JogInput) { in.Seconds = 301 },
 		func(in *JogInput) { in.Seconds = 61 },
@@ -225,7 +226,7 @@ func driveSidereal(t *testing.T, s *Supervisor, clock *atomic.Int64, dev *sidere
 
 // The injected clock verifies the full deadlines without real motion.
 func TestExtendedTrackingDeadlines(t *testing.T) {
-	for _, seconds := range []int{120, 300} {
+	for _, seconds := range []int{30, 60, 120, 300} {
 		var clock atomic.Int64
 		clock.Store(1798599403201)
 		dev := &siderealDevice{testJogDevice: testJogDevice{fail: "limit", fresh: make(chan struct{})}}
@@ -245,4 +246,67 @@ func TestExtendedTrackingDeadlines(t *testing.T) {
 			t.Fatal(st)
 		}
 	}
+}
+
+// A forged profile change revokes the hold. Lost stop ACKs survive a
+// reconnect, which must not open a new stream on its own.
+func TestProfileChangeAndRecoveryRecheck(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(1798599403201)
+	trial := &siderealDevice{testJogDevice: testJogDevice{fail: "lost_ack"}}
+	zero := &stationaryDevice{}
+	var opens atomic.Int32
+	s := NewJog(func() time.Time { return time.UnixMilli(clock.Load()) }, func(context.Context) (mount.JogDevice, error) {
+		if opens.Add(1) == 1 {
+			return trial, nil
+		}
+		return zero, nil
+	})
+	defer s.CloseJog()
+	s.ConfigureJogInterlock(false, func(bool) error { return nil })
+	arm := siderealConsent(clock.Load())
+	arm.RateProfile = "Calibration B"
+	if err := s.JogInput(arm); err != nil {
+		t.Fatal(err)
+	}
+	waitJog(t, s, "ready")
+	input := func(action, profile string, seq uint64) JogInput {
+		return JogInput{Action: action, Seq: seq, SentAt: clock.Load(), Generation: s.JogStatus().Generation, RateProfile: profile}
+	}
+	if err := s.JogInput(input("start_sidereal", "", 2)); err != nil {
+		t.Fatal(err)
+	}
+	waitJog(t, s, "tracking")
+	if s.JogInput(input("keepalive", "Calibration C", 3)) == nil {
+		t.Fatal("accepted rate switch")
+	}
+	waitJog(t, s, "fault")
+	s.DisconnectJog()
+	if st := s.JogStatus(); !st.PowerCycleRequired || st.RateProfile != arm.RateProfile || opens.Load() != 1 {
+		t.Fatal(st)
+	}
+	confirm := input("recover_power_cycle", "", 4)
+	confirm.PowerCycled, confirm.Stationary = true, true
+	if err := s.JogInput(confirm); err != nil || opens.Load() != 1 {
+		t.Fatal(err)
+	}
+	check := zeroConsent(clock.Load())
+	check.Generation = s.JogStatus().Generation
+	if err := s.JogInput(check); err != nil {
+		t.Fatal(err)
+	}
+	waitJog(t, s, "observing")
+	clock.Add(5000)
+	waitJog(t, s, "done")
+	st := s.JogStatus()
+	if !st.TrackingZero || !stableRecheck(st) || st.ZeroAck != [2]bool{true, true} || st.StopVerificationCompletedAt != clock.Load() || opens.Load() != 2 {
+		t.Fatal(st)
+	}
+}
+
+type stationaryDevice struct{ testZeroRates }
+
+func (d *stationaryDevice) Position(ctx context.Context, axis mount.Axis) (uint32, error) {
+	_, err := d.testJogDevice.Position(ctx, axis)
+	return uint32(axis), err
 }

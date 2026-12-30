@@ -24,6 +24,7 @@ func SiderealLimit(seconds int) time.Duration {
 
 type TrackingSample struct {
 	Axis      string `json:"axis"`
+	RTTMS     int64  `json:"rttMs"`
 	RequestMS int64  `json:"requestAt"`
 	At        int64  `json:"sampleAt"`
 	ElapsedMS int64  `json:"elapsedMs"`
@@ -50,12 +51,13 @@ type JogDevice interface {
 	TrackingZero(context.Context, Axis) error
 	Position(context.Context, Axis) (uint32, error)
 	Frames() []JogFrame
-	SiderealNorth(seconds int, stop <-chan struct{}, started func()) JogResult
+	SiderealNorth(trial SiderealTrial, stop <-chan struct{}, started func()) JogResult
 	Jog(axis Axis, positive bool, rate int, release <-chan struct{}, onStart func()) JogResult
 	Close()
 }
 
 type JogResult struct {
+	FirstStopTxAt     int64             `json:"firstStopTxAt,omitempty"`
 	ZeroAttempts      [2]int            `json:"zeroAttempts"`
 	Samples           *[]TrackingSample `json:"trackingSamples,omitempty"`
 	SampleFault       bool              `json:"sampleFault,omitempty"`
@@ -71,4 +73,25 @@ type JogResult struct {
 	StartMS           int64             `json:"startAt,omitempty"`
 	ZeroMS            int64             `json:"zeroAt,omitempty"`
 	EndMS             int64             `json:"endAt,omitempty"`
+}
+
+// Profile names are the only selectable input. No raw register writes.
+type SiderealTrial struct {
+	Seconds  int
+	Profile  string
+	Progress func(JogResult)
+}
+
+func SiderealWord(profile string) uint32 {
+	switch profile {
+	case "Original":
+		return 0x003bb7
+	case "Calibration A":
+		return 0x003c28
+	case "Calibration B":
+		return 0x003c29
+	case "Calibration C":
+		return 0x003c2a
+	}
+	return 0
 }
