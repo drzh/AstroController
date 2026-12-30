@@ -121,3 +121,4 @@ body.fallback main{pointer-events:none}
 #lab td,#lab th{padding:.28em;text-align:right}
 #lab .row:last-of-type{position:sticky;bottom:0;background:var(--sheet)}
 @media(max-width:760px){.status button{padding:.5em}}
+#labPad button{touch-action:none}

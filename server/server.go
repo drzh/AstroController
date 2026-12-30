@@ -17,7 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-const Version = "0.6.9"
+const Version = "0.7.0"
 
 type Server struct {
 	sup        *safety.Supervisor

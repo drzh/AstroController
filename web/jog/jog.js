@@ -3,6 +3,8 @@ import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ continuous:['持续','Continuous'],loseLink:['模拟断线','Drop link'],checkLab:['只读重连','Read status'],
+ labHold:['停后复测完成再按住点动 · 10 s','Hold to jog after recheck · 10 s'],
  lab:['模拟','Lab'],offline:['离线模拟 · 无实机连接','Offline simulation · no mount'],
  simulate:['开始模拟','Start simulation'],seconds:['秒 · 北半球恒星时','s · Northern sidereal'],
  count24:['位置','Count'],theory:['理论 ″','Target ″'],measured:['实测 ″','Encoder ″'],diff:['误差 ″','Error ″'],

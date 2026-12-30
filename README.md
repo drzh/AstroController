@@ -1,6 +1,8 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.9
+# AstroController v0.7.0
+
+In **Lab**, choose Continuous. Press B or Stop and wait for the recheck before holding a jog button or starting again. After a simulated disconnect, read status and stop explicitly. Live continuous tracking is disabled.
 
 Open **Lab** for 30, 60, 300, 600 or 1800 seconds of offline encoder data. Compare target and measured travel, mean rate and errors. Export after the 5 s recheck. Live trials remain capped at 30 seconds.
 

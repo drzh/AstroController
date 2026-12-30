@@ -115,9 +115,16 @@
 <dialog id="lab">
  <div class="row"><h2 data-i="offline"></h2><b id="labState" role="status">—</b><button id="labExit" data-i="close"></button></div>
  <div class="row">
-  <select id="duration" aria-label="s"><option>30</option><option>60</option><option>300</option><option>600</option><option>1800</option></select>
+  <select id="duration" aria-label="s"><option>30</option><option>60</option><option>300</option><option>600</option><option>1800</option><option value="0" data-i="continuous"></option></select>
   <span data-i="seconds"></span>
+  <button id="labFault" data-i="loseLink" hidden></button>
+  <button id="reconnectLab" data-i="checkLab" hidden></button>
   <button id="labStart" class="primary" data-i="simulate"></button>
+ </div>
+ <div class="row" id="labPad">
+  <span data-i="labHold"></span>
+  <button data-jog="ra-">RA−</button><button data-jog="ra+">RA+</button>
+  <button data-jog="dec-">DEC−</button><button data-jog="dec+">DEC+</button>
  </div>
  <table><thead><tr><th></th><th data-i="count24"></th><th data-i="theory"></th><th data-i="measured"></th><th data-i="diff"></th><th data-i="avg"></th><th data-i="rateDiff"></th></tr></thead>
  <tbody id="labData"></tbody></table>
