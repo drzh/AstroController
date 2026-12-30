@@ -11,7 +11,10 @@ export function summarize(log){
  const rate=s.steadyArcsecPerSec
  const percent=Number.isFinite(rate)?100*(rate-15.041067)/15.041067:null
  const stopped=!!(r.raZeroAck && r.decZeroAck && [0,1].every(i=>log.postChanges?.[i]?.deltaCounts===0 && log.postChanges[i].intervalMs>=5000))
- const clean=stopped && r.startAck && log.phase==='done' && log.reason==='limit' &&
+ const sensitivity=s.fitSensitivityArcsecPerSec ?? (log.communicationLatency?.requestArcsecPerSec!=null && log.communicationLatency?.responseArcsecPerSec!=null
+  ?Math.abs(log.communicationLatency.requestArcsecPerSec-log.communicationLatency.responseArcsecPerSec):0)
+ const clean=stopped && sensitivity<15.041067*.0005 && (!s.measurementQuality || s.measurementQuality==='nominal') &&
+  !log.ambiguousAckCount && !log.lateAckCount && !log.unmatchedFrameCount && r.startAck && log.phase==='done' && log.reason==='limit' &&
   duration>=log.seconds-.5 && duration<=log.seconds && !r.sampleFault &&
   s.anomalyCount===0 && s.missingCount===0 && s.sampleCount>=log.seconds/5-1 &&
   log.changes?.[1]?.deltaCounts===0 && Array.isArray(s.positions) && !s.positions.some(p=>p.axis==='DEC' && p.actualArcsec!==0) &&

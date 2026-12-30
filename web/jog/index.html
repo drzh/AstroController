@@ -21,7 +21,7 @@
 </header>
 <div class="panels">
  <section class="status">
-  <div class="row"><h2>CG-5</h2><span>SkyPortal · 1.2.3.4:2000</span></div>
+  <div class="row"><h2>CG-5</h2><span>SkyPortal · 1.2.3.4:2000</span><button id="openDiag" data-i="diag" disabled></button></div>
   <div class="row"><b id="phase" role="status"></b><b id="timer"></b></div>
   <div class="meter"><div id="bar"></div></div>
   <div class="boards">
@@ -77,6 +77,21 @@
  <button id="stop" data-i="stop">停止点动 · B</button>
 </footer>
 </main>
+<dialog id="diagDialog" aria-labelledby="diagTitle">
+ <div class="row"><h2 id="diagTitle" data-i="diagTitle"></h2><button id="diagClose" data-i="close"></button></div>
+ <p data-i="diagInfo"></p>
+ <div class="row">
+ <label><span data-i="rounds"></span><select id="rounds"><option>100</option><option>300</option><option>1000</option></select></label>
+ <label><span data-i="interval"></span><select id="interval"><option>500</option><option selected>1000</option><option>2000</option></select> ms</label>
+ <select id="diagAxes" aria-label="轴 / Axes"><option value="both">RA + DEC</option><option>RA</option><option>DEC</option></select>
+ </div>
+ <label><input type="checkbox" id="diagConsent"><span data-i="diagConsent"></span></label>
+ <output id="diagStatus"></output>
+ <div class="row"><button class="primary" id="diagStart" data-i="diagStart" disabled></button>
+ <a id="diagJSON" href="/share?json" hidden>JSON</a><a id="diagCSV" href="/share?csv" hidden>CSV</a>
+ <button id="diagStop" data-i="diagStop"></button></div>
+ <pre id="diagLog" hidden></pre><pre id="diagTable" hidden></pre>
+</dialog>
 <dialog id="recoverDialog" aria-labelledby="recoverTitle">
  <h2 id="recoverTitle" data-i="recover"></h2>
  <p data-i="cutPower"></p>

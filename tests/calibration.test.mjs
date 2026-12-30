@@ -54,3 +54,10 @@ test('duration, duplicate exports and repeatability affect comparison without ch
  assert.equal(recommend([b,long,{...long,id:2,percent:-.12}]),b.profile)
  assert.equal(words.get('Original'),15287)
 })
+
+test('v0.7.4 field trials remain readable without nominating interrupted or timing-sensitive runs',()=>{
+ const rows=['163536_951','163710_665','163903_217','164011_021'].map(id=>summarize(JSON.parse(readFileSync('docs/acceptance/AstroController_20261230_'+id+'_sidereal_north.txt'))))
+ assert.deepEqual(rows.map(r=>r.profile),['Original','Calibration B','Calibration B','Calibration C'])
+ assert.deepEqual(rows.map(r=>r.stopped),[true,false,true,true])
+ assert.equal(recommend(rows),null)
+})

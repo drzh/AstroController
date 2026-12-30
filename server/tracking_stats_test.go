@@ -4,6 +4,7 @@ import (
 	"astrocontroller/core/mount"
 	"encoding/json"
 	"math"
+	"math/rand"
 	"os"
 	"testing"
 )
@@ -72,6 +73,58 @@ func TestArchivedTimingSensitivity(t *testing.T) {
 			math.Abs(*s.Latency.Request-tc.request) > 1e-6 || math.Abs(*s.Latency.Mid-tc.midpoint) > 1e-6 ||
 			s.Anomalies != 0 || s.Missing != 0 {
 			t.Fatalf("%s: %+v", tc.id, s)
+		}
+	}
+}
+
+func TestFieldCalibrationAndSpike(t *testing.T) {
+	for _, id := range []string{"163536_951", "163903_217", "164011_021"} {
+		data, err := os.ReadFile("../docs/acceptance/AstroController_20261230_" + id + "_sidereal_north.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var log jogReport
+		if err = json.Unmarshal(data, &log); err != nil {
+			t.Fatal(err)
+		}
+		s := measureTracking(log.Result, log.Before)
+		if s.Robust == nil || math.Abs(*s.Steady-*log.Stats.Steady) > 1e-8 || s.Latency.Max != log.Stats.Latency.Max {
+			t.Fatal(s)
+		}
+		t.Log(id, *s.Robust, *s.RobustRMS, *s.Sensitivity, s.Quality, s.Latency)
+		if id == "164011_021" {
+			a, b := s.Points[20], s.Points[22]
+			if a.ElapsedMS != 50690 || !a.HighRTT || math.Abs(a.Error+2.392) > .001 || math.Abs(b.Error+.569) > .001 || s.Quality != "degraded" || s.Latency.P99 != 189 || s.Latency.High != 1 {
+				t.Fatal(a, b, s.Latency)
+			}
+		}
+	}
+}
+
+func TestRobustClockNoise(t *testing.T) {
+	rng := rand.New(rand.NewSource(75))
+	for _, rate := range []float64{14.8, 15.2} {
+		for _, jitter := range []bool{false, true} {
+			var rows []mount.TrackingSample
+			for i := 0; i < 12; i++ {
+				ms := int64(500 + i*5000)
+				rtt := int64(35)
+				if jitter {
+					rtt += rng.Int63n(40)
+				}
+				count := uint32(0xfffffe+int(math.Round(rate*float64(ms-120)/1000*(1<<24)/1296000))) & 0xffffff
+				rows = append(rows, mount.TrackingSample{Axis: "RA", Count: count, ElapsedMS: ms + rtt, RTTMS: rtt}, mount.TrackingSample{Axis: "DEC", ElapsedMS: ms + 2*rtt, RTTMS: rtt})
+			}
+			before := [2]*mount.JogPosition{{Count: 0xfffffe}, {}}
+			res := mount.JogResult{Samples: &rows, CommandIntervalMS: 59900}
+			s := measureTracking(res, before)
+			if math.Abs(*s.Robust-rate) > .02 || (s.Latency.Jitter > 0) != jitter || *s.Delay < 100 || *s.Delay > 240 {
+				t.Fatal(s)
+			}
+			rows = rows[:6]
+			if short := measureTracking(res, before); short.Robust != nil || short.Quality != "insufficient" || short.Missing != 18 {
+				t.Fatal(short)
+			}
 		}
 	}
 }

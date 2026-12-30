@@ -78,6 +78,8 @@ func (s *Server) InterruptJog() {
 }
 
 type jogReport struct {
+	*celestron.Book
+	FaultReason        string                       `json:"faultReason,omitempty"`
 	Source             string                       `json:"source"`
 	RateWordHex        string                       `json:"rateWordHex,omitempty"`
 	RateWordDecimal    uint32                       `json:"rateWordDecimal,omitempty"`
@@ -112,6 +114,18 @@ func describeJog(st safety.JogState) jogReport {
 		}
 	}
 	if st.Sidereal {
+		if st.Trace != nil {
+			report.Book = celestron.Audit(st.TransactionGeneration, *st.Trace)
+			if st.Result.TimeoutReason != "" {
+				report.Book.Timeout = st.Result.TimeoutReason
+			}
+			if st.Phase == "fault" {
+				report.FaultReason = st.Reason
+				if report.Book.Ambiguous > 0 {
+					report.FaultReason = "ambiguous_ack"
+				}
+			}
+		}
 		report.TargetArcsecPerSec = tracking.Sidereal
 		if st.Result.Attempted && (st.Trace == nil || transmitted(*st.Trace, mount.SiderealWord(st.RateProfile))) {
 			report.RateWordDecimal = mount.SiderealWord(st.RateProfile)

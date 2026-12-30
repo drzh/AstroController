@@ -32,9 +32,10 @@ type TrackingSample struct {
 }
 
 type JogFrame struct {
-	At        int64  `json:"at"`
-	Direction string `json:"direction"`
-	Hex       string `json:"hex"`
+	Recorded  time.Time `json:"-"`
+	At        int64     `json:"at"`
+	Direction string    `json:"direction"`
+	Hex       string    `json:"hex"`
 }
 
 type JogPosition struct {
@@ -57,6 +58,8 @@ type JogDevice interface {
 }
 
 type JogResult struct {
+	StopLatencyMS     int64             `json:"stopLatencyMs,omitempty"`
+	TimeoutReason     string            `json:"timeoutReason,omitempty"`
 	FirstStopTxAt     int64             `json:"firstStopTxAt,omitempty"`
 	ZeroAttempts      [2]int            `json:"zeroAttempts"`
 	Samples           *[]TrackingSample `json:"trackingSamples,omitempty"`
@@ -77,9 +80,10 @@ type JogResult struct {
 
 // Profile names are the only selectable input. No raw register writes.
 type SiderealTrial struct {
-	Seconds  int
-	Profile  string
-	Progress func(JogResult)
+	Generation uint64
+	Seconds    int
+	Profile    string
+	Progress   func(JogResult)
 }
 
 func SiderealWord(profile string) uint32 {

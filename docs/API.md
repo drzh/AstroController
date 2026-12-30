@@ -179,3 +179,9 @@ arm_sidereal 可带 seconds，省略或 0 沿用 30 秒。v0.7.3 接受 30、60�
 日志沿用 `scenario=sidereal_north`。实机 source 为 skyportal，内存测试端标记 simulation。保留 result、trace、trackingStats、estimatedRaArcsecPerSec。完整 TX 确认后报告 rateWordHex 和 rateWordDecimal。trackingSamples 中 requestAt、sampleAt 是请求和回复的 Unix 毫秒，elapsedMs 是自启动起的单调时间差，rttMs 为往返耗时。communicationLatency 对比三种时间基准。sampleCount 只计稳态 RA 拟合点。详见[统计定义](PROTOCOL.md#v074-恒星校准)。
 
 stopRequestedAt 取首个停止请求（含驱动自身故障），firstStopTxAt 取预检后首条完整停止 TX，raZeroAckAt 和 decZeroAckAt 取各自匹配的 ACK，stopVerificationCompletedAt 取停后第二对位置读完时刻。未发生的事件不补造时间。完成复测仍须检查 postChanges。v0.7.1～0.7.3 缺省速率名的日志按 Original 显示，缺少新字段的记录只供对照。
+
+### v0.7.5
+
+通过 Jog 的认证 WebSocket 发送 `action=diagnose`，使用当前 generation、递增 seq 和新鲜 sentAt。stationary、trackingOff、exclusive 均须为 true，rounds 取 100 / 300 / 1000，intervalMs 取 500 / 1000 / 2000，axes 取 RA / DEC / both。禁止携带动作参数或和运动重叠。stop 取消当前只读流程。diagnostics 返回汇总计数，结束时附加 rows。[诊断字段](COMMUNICATION_DIAGNOSTICS.md)
+
+sidereal_north 新增 [transactions 与 stopAttempts](AUX_TRANSACTION_MODEL.md)、timeoutReason、faultReason、lateAckCount、ambiguousAckCount、unmatchedFrameCount、各次发送及回执时标。首次清零的 TX 和回显取首个尝试。ACK 是实际被接受的回执。起停流程证据不足时检查 result 及原始 trace。trackingStats 增加 measurementQuality、robustArcsecPerSec、robustFitRmsArcsec、robustRateErrorArcsecPerSec、fitSensitivityArcsecPerSec 和 [RTT 分布](TRACKING_CALIBRATION.md)。旧字段保留。

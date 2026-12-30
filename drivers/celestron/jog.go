@@ -21,7 +21,7 @@ func jogFrame(axis byte, positive bool, rate byte) []byte {
 }
 
 func writeJog(conn net.Conn, frame []byte) bool {
-	if conn.SetWriteDeadline(time.Now().Add(120*time.Millisecond)) != nil {
+	if conn.SetWriteDeadline(time.Now().Add(WriteTimeout)) != nil {
 		return false
 	}
 	n, err := conn.Write(frame)
@@ -86,15 +86,16 @@ func RunSidereal(conn net.Conn, trial mount.SiderealTrial, stop <-chan struct{},
 	dec, _ := trackingZeroFrame(protocol.DEC)
 	first, _ := ra.Encode()
 	second, _ := dec.Encode()
-	return runMotion(conn, motionFrames{
+	return runTracking(conn, motionFrames{
 		start: start, stop: first, second: second,
-		limit: limit, progress: trial.Progress, sample: true, tracking: true, zeroTimeout: 2 * time.Second,
+		limit: limit, progress: trial.Progress, generation: trial.Generation,
 	}, stop, started)
 }
 
 type motionFrames struct {
-	progress            func(mount.JogResult)
-	sample, tracking    bool
+	generation uint64
+	progress   func(mount.JogResult)
+
 	start, stop, second []byte
 	limit, zeroTimeout  time.Duration
 }
@@ -104,7 +105,7 @@ type motionFrames struct {
 func runMotion(conn net.Conn, frames motionFrames, release <-chan struct{}, started func()) (out mount.JogResult) {
 	start, stop, second := frames.start, frames.stop, frames.second
 	r := bufio.NewReaderSize(conn, 64)
-	if conn.SetReadDeadline(time.Now().Add(300*time.Millisecond)) != nil {
+	if conn.SetReadDeadline(time.Now().Add(StartTimeout)) != nil {
 		return out
 	}
 	select {
@@ -115,7 +116,7 @@ func runMotion(conn net.Conn, frames motionFrames, release <-chan struct{}, star
 	out.Attempted = true
 	startTime := time.Now()
 	out.StartMS = startTime.UnixMilli()
-	var samplePending <-chan sampleReply
+
 	var pending chan time.Time
 	var dirty bool
 	if writeJog(conn, start) {
@@ -140,9 +141,7 @@ func runMotion(conn net.Conn, frames motionFrames, release <-chan struct{}, star
 				started()
 				// Watch for EOF or unsolicited bytes during the hold. Never
 				// consume a stop response while this monitor is active.
-				if frames.sample {
-					samplePending = sampleHold(conn, r, startTime, frames.limit, release, &out, frames.progress)
-				} else if conn.SetReadDeadline(startTime.Add(frames.limit)) == nil {
+				if conn.SetReadDeadline(startTime.Add(frames.limit)) == nil {
 					lost := make(chan struct{})
 					go func() { _, _ = r.Peek(1); close(lost) }()
 					select {
@@ -162,19 +161,6 @@ func runMotion(conn net.Conn, frames motionFrames, release <-chan struct{}, star
 	out.CommandIntervalMS = zeroTime.Sub(startTime).Milliseconds()
 	// Never credit bytes already buffered before we requested a stop.
 	// Only the pending reader may access r during an early stop.
-	if frames.tracking {
-		// Join the only active reader before writing zeros. Expiring its
-		// deadline leaves partial frames in the same buffer for shutdown.
-		if samplePending != nil {
-			_ = conn.SetReadDeadline(time.Now())
-			reply := <-samplePending
-			if reply.ok {
-				*out.Samples = append(*out.Samples, reply.sample)
-			}
-		}
-		stopTracking(conn, r, frames, &out, dirty, pending)
-		return out
-	}
 	clean := pending != nil || r.Buffered() == 0
 	sent := writeJog(conn, stop)
 	if pending != nil {

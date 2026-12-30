@@ -1,6 +1,8 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.4
+# AstroController v0.7.5
+
+**Field validation pending.** With both axes stationary and tracking off, tap **Link → Communication Diagnostics**. Start with 100 rounds, RA + DEC, 1000 ms. Press A to query, B to cancel reads, then share JSON and CSV. No motion commands are sent. Unexpected movement or uncertain stopping requires immediate physical power-off. [Diagnostic guide](docs/COMMUNICATION_DIAGNOSTICS.md) · [ACK handling](docs/AUX_TRANSACTION_MODEL.md) · [Timing sensitivity](docs/TRACKING_CALIBRATION.md)
 
 Choose hemisphere and sidereal, solar, mean lunar or custom rate (0.1–2× sidereal) in **Lab**. Save preferences explicitly. Press A to start and B to stop. After the recheck, hold L2 then press a direction to jog. AUX values are offline estimates. See the [release report](docs/RELEASE-0.7.1.md).
 
@@ -29,7 +31,7 @@ For field testing see [Android setup](docs/ANDROID.md). To use the desktop app, 
 
 ## Northern sidereal trial on Android
 
-**Original** (0x003BB7) remains the default. The v0.7.3 CG-5 completed a 300 s trial. The operator stopped the 120 s trial early. The three **Experimental** settings have only been tested offline. Start with [60 s comparisons](docs/ANDROID.md#北半球恒星短测) of Original, B (0x003C29) and C (0x003C2A). A (0x003C28) is an extra control. Select the profile and time before each confirmation.
+**Original** (0x003BB7) remains the default. The v0.7.3 CG-5 completed a 300 s trial. The operator stopped the 120 s trial early. In v0.7.4 one B stop remained unconfirmed, another B trial stopped on a sample timeout and C completed 60 seconds with a timing spike. After diagnostics use [30 and 60 s only](docs/ANDROID.md#北半球恒星短测). Experimental B (0x003C29) is first for retesting, C (0x003C2A) is the alternate and A (0x003C28) is an extra control. Defer 120 and 300 s until communications safety is verified. Select the profile and time before each confirmation.
 
 Read the steady rate, relative error, travel error Δ and fit count n during the trial. **Results & log → Compare session trials** ranks candidates for further testing only. No recommendation changes settings. To compare saved logs across sessions, run `node scripts/compare-trials.mjs file1.txt file2.txt`. The 0.05% goal and optical performance await field validation.
 
@@ -54,7 +56,7 @@ On v0.6.7, the stationary CG-5 returned both tracking-zero acknowledgements. All
 
 ## Real manual control on Android
 
-1. Check for v0.7.4 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check for v0.7.5 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
 3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).

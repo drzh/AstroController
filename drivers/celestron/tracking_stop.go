@@ -1,95 +1,179 @@
 package celestron
 
 import (
-	"bufio"
-	"bytes"
-	"net"
-	"time"
-
 	"astrocontroller/core/mount"
 	"astrocontroller/core/protocol"
+	"bufio"
+	"errors"
+	"io"
+	"net"
+	"time"
 )
 
-type trackingZeroReply struct {
-	request                 []byte
-	sent, echoed, confirmed bool
-	ackAt                   int64
-	bufferedBeforeSend      int
-}
-
-// Continue matching either axis while waiting for one. Position replies and
-// repeated echoes do not clear or supply the evidence for a tracking zero.
-func waitTrackingZero(r *bufio.Reader, replies *[2]trackingZeroReply, axis int) {
-	for !replies[axis].confirmed {
-		frame, err := protocol.ReadStrict(r)
-		if err != nil {
-			return
-		}
-		for i := range replies {
-			match := &replies[i]
-			req := match.request
-			if match.bufferedBeforeSend > 0 {
-				match.bufferedBeforeSend -= len(frame.Data) + 6
-				continue
-			}
-			if !match.sent || match.confirmed || frame.Command != req[4] {
-				continue
-			}
-			if frame.From == protocol.App && frame.To == req[3] {
-				match.echoed = bytes.Equal(frame.Data, req[5:len(req)-1])
-			}
-			if match.echoed && frame.From == req[3] && frame.To == protocol.App &&
-				bytes.Equal(frame.Data, []byte{1}) {
-				match.confirmed = true
-				match.ackAt = time.Now().UnixMilli()
-			}
-		}
+// Only this reader consumes the startup pair. On cancellation Peek keeps
+// partial frames in r. Hand both the buffer and the pending transaction to stop.
+func runTracking(c net.Conn, frames motionFrames, stop <-chan struct{}, started func()) (out mount.JogResult) {
+	r := bufio.NewReaderSize(c, 64)
+	if c.SetReadDeadline(time.Now().Add(StartTimeout)) != nil {
+		return
 	}
-}
-
-func stopTracking(conn net.Conn, r *bufio.Reader, frames motionFrames, out *mount.JogResult, dirty bool, startPending <-chan time.Time) {
-	replies := [2]trackingZeroReply{{request: frames.stop}, {request: frames.second}}
-	for attempt := 0; attempt < 2; attempt++ {
-		for i := range replies {
-			reply := &replies[i]
-			if reply.confirmed {
-				continue
-			}
-			if i == 1 && attempt == 0 {
-				out.DECZeroMS = time.Now().UnixMilli()
-			}
-			if !reply.sent && startPending == nil {
-				reply.bufferedBeforeSend = r.Buffered()
-			}
-			out.ZeroAttempts[i]++
-			sent := writeJog(conn, reply.request)
-			if startPending != nil {
-				ack := <-startPending
-				startPending = nil
-				out.StartAck = !ack.IsZero()
-				if out.StartAck {
-					out.StartAckMS = ack.UnixMilli()
+	select {
+	case <-stop:
+		return
+	default:
+	}
+	begin := time.Now()
+	out.Attempted = true
+	out.StartMS = begin.UnixMilli()
+	b := Book{generation: frames.generation}
+	start := b.send(frames.start, begin, 0)
+	if writeJog(c, frames.start) {
+		done := make(chan error, 1)
+		go func() {
+			for n := 0; n < 2; n++ {
+				f, err := protocol.ReadStrict(r)
+				if err != nil {
+					done <- err
+					return
+				}
+				b.receive(b.generation, f, time.Now())
+				if start.Echo == 0 || b.Unmatched > 0 {
+					break
 				}
 			}
-			// The start and RA zero share an ACK. After a missing startup
-			// response, RA remains ambiguous. DEC has independent identifiers.
-			if i == 0 && (dirty || !out.StartAck) {
+			done <- nil
+		}()
+		var err error
+		select {
+		case <-stop:
+			c.SetReadDeadline(time.Now())
+			<-done
+		case err = <-done:
+			if err != nil {
+				out.TimeoutReason = readFailure(err, "START")
+			}
+			if start.Ack != 0 && time.Since(begin) >= StartTimeout {
+				out.TimeoutReason = "START_timeout"
+			}
+			if start.Ack != 0 && r.Buffered() == 0 && b.Unmatched == 0 && time.Since(begin) < StartTimeout {
+				out.StartAck = true
+				out.StartAckMS = start.Ack
+				started()
+				pending := sampleHold(c, r, begin, frames.limit, stop, &out, frames.progress)
+				if pending != nil {
+					c.SetReadDeadline(time.Now())
+					if reply := <-pending; reply.ok {
+						*out.Samples = append(*out.Samples, reply.sample)
+					}
+				}
+			} else if start.Ack != 0 && r.Buffered() != 0 {
+				b.conflict[0] = true
+			}
+		}
+	} else {
+		start.Status = "write_failed"
+		out.TimeoutReason = "start_write_failed"
+		b.conflict[0] = true
+	}
+	zero := time.Now()
+	out.ZeroMS = zero.UnixMilli()
+	out.CommandIntervalMS = zero.Sub(begin).Milliseconds()
+	stopTracking(c, r, frames, &out, &b)
+	out.StopLatencyMS = time.Since(zero).Milliseconds()
+	return
+}
+
+func readFailure(err error, kind string) string {
+	if e, ok := err.(net.Error); ok && e.Timeout() {
+		return kind + "_timeout"
+	}
+	if errors.Is(err, io.ErrClosedPipe) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return "tcp_disconnected"
+	}
+	if err != nil {
+		return "frame_or_transport_error"
+	}
+	return ""
+}
+
+func stopTracking(c net.Conn, r *bufio.Reader, frames motionFrames, out *mount.JogResult, b *Book) {
+	for attempt := 0; attempt < 2; attempt++ {
+		for i, req := range [][]byte{frames.stop, frames.second} {
+			// An ACK for the other axis may follow the awaited ACK in this read.
+			// Drain complete buffered frames only. Never wait here for a partial frame.
+			if attempt == 1 && i == 0 && out.TimeoutReason == "START_timeout" && !b.confirmed(0) {
+				// DEC can reply first. Use the remaining original RA budget before
+				// retrying, even if only part of the next frame has arrived.
+				deadline := b.Attempts[0].sent.Add(RAStopTimeout)
+				if time.Now().Before(deadline) && c.SetReadDeadline(deadline) == nil {
+					for !b.confirmed(0) && time.Now().Before(deadline) {
+						f, err := protocol.ReadStrict(r)
+						if err != nil {
+							break
+						}
+						b.receive(b.generation, f, time.Now())
+					}
+				}
+			}
+			if attempt > 0 {
+				for r.Buffered() >= 2 {
+					header, _ := r.Peek(2)
+					if r.Buffered() < int(header[1])+3 {
+						break
+					}
+					f, err := protocol.ReadStrict(r)
+					if err != nil {
+						break
+					}
+					b.receive(b.generation, f, time.Now())
+				}
+			}
+			if b.confirmed(i) {
 				continue
 			}
-			reply.sent = reply.sent || sent
-			if !reply.sent {
+			t := b.send(req, time.Now(), r.Buffered())
+			if i == 1 && attempt == 0 {
+				out.DECZeroMS = t.Tx
+			}
+			out.ZeroAttempts[i]++
+			if !writeJog(c, req) {
+				t.Status = "write_failed"
 				continue
 			}
-			timeout := frames.zeroTimeout
-			if i == 0 {
-				timeout = 500 * time.Millisecond
+			if out.FirstStopTxAt == 0 {
+				out.FirstStopTxAt = t.Tx
 			}
-			if conn.SetReadDeadline(time.Now().Add(timeout)) == nil {
-				waitTrackingZero(r, &replies, i)
+			// After a missing start response send both zeros immediately. Continue
+			// reading all transactions, even while awaiting the other motor.
+			if i == 0 && attempt == 0 && b.start.Ack == 0 && out.TimeoutReason == "START_timeout" {
+				continue
+			}
+			if c.SetReadDeadline(t.sent.Add(t.limit)) != nil {
+				continue
+			}
+			for !b.confirmed(i) && time.Now().Before(t.sent.Add(t.limit)) {
+				f, err := protocol.ReadStrict(r)
+				if err != nil {
+					if out.TimeoutReason == "" {
+						out.TimeoutReason = readFailure(err, t.Axis+"_ZERO")
+					}
+					break
+				}
+				b.receive(b.generation, f, time.Now())
 			}
 		}
 	}
-	out.RA, out.DEC = replies[0].confirmed, replies[1].confirmed
-	out.RAZeroAckMS, out.DECZeroAckMS = replies[0].ackAt, replies[1].ackAt
+	out.StartAckMS = b.start.Ack
+	out.StartAck = b.start.Ack != 0
+	out.RA = out.StartAck && b.confirmed(0)
+	out.DEC = b.confirmed(1)
+	for _, t := range b.Attempts {
+		if t.Axis == "RA" && out.RA && t.Ack != 0 {
+			out.RAZeroAckMS = t.Ack
+		}
+		if t.Axis == "DEC" && out.DEC && t.Ack != 0 {
+			out.DECZeroAckMS = t.Ack
+		}
+	}
 	out.EndMS = time.Now().UnixMilli()
 }

@@ -61,17 +61,17 @@ type jogStream struct {
 	mu      sync.Mutex
 	frames  []mount.JogFrame
 	pending []byte
-	lastRX  int64
+	lastRX  time.Time
 }
 
-func (s *jogStream) add(at int64, direction string, b []byte) {
-	s.frames = append(s.frames, mount.JogFrame{At: at, Direction: direction, Hex: hex.EncodeToString(b)})
+func (s *jogStream) add(at time.Time, direction string, b []byte) {
+	s.frames = append(s.frames, mount.JogFrame{At: at.UnixMilli(), Recorded: at, Direction: direction, Hex: hex.EncodeToString(b)})
 }
 
 func (s *jogStream) Write(b []byte) (int, error) {
 	s.mu.Lock()
 	index := len(s.frames)
-	s.add(time.Now().UnixMilli(), "tx", b)
+	s.add(time.Now(), "tx", b)
 	s.mu.Unlock()
 	n, err := s.Conn.Write(b)
 	if n < len(b) {
@@ -93,7 +93,7 @@ func (s *jogStream) Read(b []byte) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lastRX = time.Now().UnixMilli()
+	s.lastRX = time.Now()
 	s.pending = append(s.pending, b[:n]...)
 	// Preserve split and coalesced frames. This is only a log, the strict
 	// protocol reader separately validates checksum, ordering and identity.
@@ -125,4 +125,8 @@ func (link *JogLink) Frames() []mount.JogFrame {
 		s.pending = nil
 	}
 	return s.frames
+}
+
+func (link *JogLink) ProbePosition(ctx context.Context, axis mount.Axis) mount.ProbeRow {
+	return celestron.ProbePosition(ctx, link.stream.Conn, axis)
 }

@@ -1,0 +1,244 @@
+{
+  "scenario": "sidereal_north",
+  "appVersion": "0.7.4",
+  "startedAtUtc": "2026-12-30T22:37:10.665Z",
+  "source": "skyportal",
+  "rateWordHex": "0x003C29",
+  "rateWordDecimal": 15401,
+  "targetArcsecPerSec": 15.041067,
+  "postChanges": [
+    null,
+    null
+  ],
+  "rateProfile": "Calibration B",
+  "powerCycleRequired": true,
+  "seconds": 60,
+  "siderealNorth": true,
+  "followUp": [
+    null,
+    null
+  ],
+  "armedAt": 1798670230665,
+  "pressedAt": 1798670232038,
+  "stopRequestedAt": 1798670232370,
+  "before": [
+    {
+      "at": 1798670230824,
+      "count": 11578
+    },
+    {
+      "at": 1798670230856,
+      "count": 0
+    }
+  ],
+  "after": [
+    null,
+    null
+  ],
+  "trace": [
+    {
+      "at": 1798670230686,
+      "direction": "tx",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798670230704,
+      "direction": "echo",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798670230704,
+      "direction": "rx",
+      "hex": "3b051020fe0507c1"
+    },
+    {
+      "at": 1798670230704,
+      "direction": "tx",
+      "hex": "3b032011fece"
+    },
+    {
+      "at": 1798670230724,
+      "direction": "echo",
+      "hex": "3b032011fece"
+    },
+    {
+      "at": 1798670230724,
+      "direction": "rx",
+      "hex": "3b051120fe0507c0"
+    },
+    {
+      "at": 1798670230724,
+      "direction": "tx",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798670230755,
+      "direction": "echo",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798670230755,
+      "direction": "rx",
+      "hex": "3b0410200601c5"
+    },
+    {
+      "at": 1798670230755,
+      "direction": "tx",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798670230807,
+      "direction": "echo",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798670230807,
+      "direction": "rx",
+      "hex": "3b0411200701c3"
+    },
+    {
+      "at": 1798670230807,
+      "direction": "tx",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798670230824,
+      "direction": "echo",
+      "hex": "3b03201001cc"
+    },
+    {
+      "at": 1798670230824,
+      "direction": "rx",
+      "hex": "3b06102001002d3a62"
+    },
+    {
+      "at": 1798670230824,
+      "direction": "tx",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798670230856,
+      "direction": "echo",
+      "hex": "3b03201101cb"
+    },
+    {
+      "at": 1798670230856,
+      "direction": "rx",
+      "hex": "3b06112001000000c8"
+    },
+    {
+      "at": 1798670232041,
+      "direction": "tx",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798670232068,
+      "direction": "echo",
+      "hex": "3b032010fecf"
+    },
+    {
+      "at": 1798670232068,
+      "direction": "rx",
+      "hex": "3b051020fe0507c1"
+    },
+    {
+      "at": 1798670232069,
+      "direction": "tx",
+      "hex": "3b06201006003c295f"
+    },
+    {
+      "at": 1798670232370,
+      "direction": "tx",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798670232370,
+      "direction": "tx",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "echo",
+      "hex": "3b06201006003c295f"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "rx",
+      "hex": "3b0410200601c5"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "echo",
+      "hex": "3b06201006000000c4"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "echo",
+      "hex": "3b06201107000000c2"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "rx",
+      "hex": "3b0410200601c5"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "rx",
+      "hex": "3b0411200701c3"
+    },
+    {
+      "at": 1798670232520,
+      "direction": "tx",
+      "hex": "3b06201006000000c4"
+    }
+  ],
+  "generation": 6,
+  "phase": "fault",
+  "motion": "UNKNOWN",
+  "reason": "unconfirmed",
+  "versions": [
+    "5.07",
+    "5.07"
+  ],
+  "remainingMs": 0,
+  "result": {
+    "firstStopTxAt": 1798670232370,
+    "zeroAttempts": [
+      2,
+      1
+    ],
+    "decZeroAt": 1798670232370,
+    "decZeroAckAt": 1798670232520,
+    "commandIntervalMs": 300,
+    "attempted": true,
+    "startAck": false,
+    "raZeroAck": false,
+    "decZeroAck": true,
+    "startAt": 1798670232069,
+    "zeroAt": 1798670232370,
+    "endAt": 1798670232520
+  },
+  "communication": "both_replied",
+  "acknowledgements": "unconfirmed",
+  "encoder": "unknown",
+  "changes": [
+    null,
+    null
+  ],
+  "firstStopTxAt": 1798670232370,
+  "decZeroAckAt": 1798670232520,
+  "preflightTrackingZero": {
+    "attempted": [
+      true,
+      true
+    ],
+    "ack": [
+      true,
+      true
+    ]
+  },
+  "observation": {
+    "movement": "unknown",
+    "stop": "unknown"
+  }
+}

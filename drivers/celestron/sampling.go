@@ -12,28 +12,29 @@ import (
 type sampleReply struct {
 	sample mount.TrackingSample
 	ok     bool
+	cause  string
 }
 
 func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply {
 	echo, err := protocol.ReadStrict(r)
 	if err != nil {
-		return sampleReply{}
+		return sampleReply{cause: readFailure(err, "POSITION")}
 	}
 	raw, err := echo.Encode()
 	if err != nil || !bytes.Equal(raw, req) {
-		return sampleReply{}
+		return sampleReply{cause: readFailure(err, "POSITION")}
 	}
 	f, err := protocol.ReadStrict(r)
 	now := time.Now()
 	if err != nil || f.From != req[3] || f.To != protocol.App || f.Command != protocol.Position || len(f.Data) != 3 {
-		return sampleReply{}
+		return sampleReply{cause: readFailure(err, "POSITION")}
 	}
 	axis := "RA"
 	if f.From == protocol.DEC {
 		axis = "DEC"
 	}
 	count := uint32(f.Data[0])<<16 | uint32(f.Data[1])<<8 | uint32(f.Data[2])
-	return sampleReply{mount.TrackingSample{Axis: axis, RTTMS: now.Sub(sent).Milliseconds(), RequestMS: sent.UnixMilli(), At: now.UnixMilli(), ElapsedMS: now.Sub(start).Milliseconds(), Count: count}, true}
+	return sampleReply{mount.TrackingSample{Axis: axis, RTTMS: now.Sub(sent).Milliseconds(), RequestMS: sent.UnixMilli(), At: now.UnixMilli(), ElapsedMS: now.Sub(start).Milliseconds(), Count: count}, true, ""}
 }
 
 // Watch the idle socket for unsolicited bytes and EOF between sample pairs.
@@ -60,6 +61,7 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 			return nil
 		case err := <-idle:
 			if e, ok := err.(net.Error); !ok || !e.Timeout() {
+				out.TimeoutReason = readFailure(err, "POSITION")
 				out.SampleFault = true
 				return nil
 			}
@@ -73,7 +75,7 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 			if sent.Add(500 * time.Millisecond).After(end) {
 				break
 			}
-			if c.SetReadDeadline(sent.Add(400*time.Millisecond)) != nil {
+			if c.SetReadDeadline(sent.Add(PositionTimeout)) != nil {
 				out.SampleFault = true
 				return nil
 			}
@@ -93,6 +95,7 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 				return done
 			case reply := <-done:
 				if !reply.ok {
+					out.TimeoutReason = reply.cause
 					out.SampleFault = true
 					return nil
 				}

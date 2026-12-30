@@ -2,6 +2,7 @@ package server
 
 import (
 	"math"
+	"sort"
 	"time"
 
 	"astrocontroller/core/mount"
@@ -10,6 +11,7 @@ import (
 )
 
 type trackingPoint struct {
+	HighRTT   bool    `json:"highRtt"`
 	Axis      string  `json:"axis"`
 	ElapsedMS int64   `json:"elapsedMs"`
 	Expected  float64 `json:"expectedCount"`
@@ -20,14 +22,25 @@ type trackingPoint struct {
 }
 
 type latency struct {
-	Mean     float64  `json:"meanRttMs"`
-	Max      int64    `json:"maxRttMs"`
-	Request  *float64 `json:"requestArcsecPerSec,omitempty"`
-	Mid      *float64 `json:"midpointArcsecPerSec,omitempty"`
-	Response *float64 `json:"responseArcsecPerSec,omitempty"`
+	Median    float64  `json:"medianRttMs"`
+	P95       float64  `json:"p95RttMs"`
+	P99       float64  `json:"p99RttMs"`
+	Jitter    float64  `json:"jitterMs"`
+	Threshold int64    `json:"highRttThresholdMs"`
+	High      int      `json:"highRttCount"`
+	Mean      float64  `json:"meanRttMs"`
+	Max       int64    `json:"maxRttMs"`
+	Request   *float64 `json:"requestArcsecPerSec,omitempty"`
+	Mid       *float64 `json:"midpointArcsecPerSec,omitempty"`
+	Response  *float64 `json:"responseArcsecPerSec,omitempty"`
 }
 
 type trackingStats struct {
+	Quality       string          `json:"measurementQuality"`
+	Robust        *float64        `json:"robustArcsecPerSec,omitempty"`
+	RobustRMS     *float64        `json:"robustFitRmsArcsec,omitempty"`
+	RobustError   *float64        `json:"robustRateErrorArcsecPerSec,omitempty"`
+	Sensitivity   *float64        `json:"fitSensitivityArcsecPerSec,omitempty"`
 	Points        []trackingPoint `json:"positions"`
 	Steady        *float64        `json:"steadyArcsecPerSec,omitempty"`
 	Delay         *float64        `json:"estimatedStartupMs,omitempty"`
@@ -74,7 +87,9 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 	}
 	const turn = 1 << 24
 	const scale = 1296000.0 / turn
-	s := &trackingStats{}
+	s := &trackingStats{Quality: "insufficient"}
+	var delays []float64
+	s.Latency.Threshold = 100
 	var obs []observation
 	var last [2]int64
 	for _, sample := range *result.Samples {
@@ -87,7 +102,7 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		if rtt == 0 && sample.RequestMS != 0 {
 			rtt = sample.At - sample.RequestMS
 		}
-		if (sample.Axis != "RA" && sample.Axis != "DEC") || ms <= last[axis] || (result.CommandIntervalMS > 0 && ms >= result.CommandIntervalMS) || rtt < 0 || rtt > 400 || rtt > ms {
+		if (sample.Axis != "RA" && sample.Axis != "DEC") || ms <= last[axis] || (result.CommandIntervalMS > 0 && ms >= result.CommandIntervalMS) || rtt < 0 || rtt > celestron.PositionTimeout.Milliseconds() || rtt > ms {
 			s.Anomalies++
 			continue
 		}
@@ -103,10 +118,14 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		if axis == mount.DEC {
 			target = 0
 		}
+		delays = append(delays, float64(rtt))
+		if rtt >= s.Latency.Threshold {
+			s.Latency.High++
+		}
 		s.Latency.Mean += float64(rtt)
 		s.Latency.Max = max(s.Latency.Max, rtt)
 		delta := change.DeltaArcsec - target
-		s.Points = append(s.Points, trackingPoint{sample.Axis, ms, math.Mod(float64(initial)+target/scale, turn), sample.Count, delta, target, change.DeltaArcsec})
+		s.Points = append(s.Points, trackingPoint{rtt >= s.Latency.Threshold, sample.Axis, ms, math.Mod(float64(initial)+target/scale, turn), sample.Count, delta, target, change.DeltaArcsec})
 		if axis == mount.RA {
 			s.PositionError = delta
 			if ms >= 1000 {
@@ -116,6 +135,13 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 	}
 	if len(s.Points) > 0 {
 		s.Latency.Mean /= float64(len(s.Points))
+		s.Latency.Median = median(delays)
+		s.Latency.P95 = delays[int(math.Ceil(.95*float64(len(delays))))-1]
+		s.Latency.P99 = delays[int(math.Ceil(.99*float64(len(delays))))-1]
+		for _, v := range delays {
+			s.Latency.Jitter += math.Pow(v-s.Latency.Mean, 2)
+		}
+		s.Latency.Jitter = math.Sqrt(s.Latency.Jitter / float64(len(delays)))
 	}
 	if result.SampleFault {
 		s.Anomalies++
@@ -146,6 +172,7 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		s.RMS += residual * residual
 	}
 	s.RMS = math.Sqrt(s.RMS / float64(s.Count))
+	s.robustFit(obs)
 	if rate > 0 {
 		delay := -1000 * s.Startup / rate
 		motion := float64(result.CommandIntervalMS) - delay
@@ -157,4 +184,48 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		}
 	}
 	return s
+}
+
+// median sorts its scratch slice in place. Raw positions remain in wire order.
+func median(v []float64) float64 {
+	sort.Float64s(v)
+	return (v[len(v)/2] + v[(len(v)-1)/2]) / 2
+}
+
+// Theil-Sen uses all pair slopes on the same response clock as the OLS
+// estimate. RMS includes the very outliers that motivate this comparison.
+func (s *trackingStats) robustFit(obs []observation) {
+	var slopes, offsets []float64
+	for i, p := range obs {
+		for _, q := range obs[:i] {
+			slopes = append(slopes, (p.y-q.y)/(p.t-q.t))
+		}
+	}
+	rate := median(slopes)
+	for _, v := range obs {
+		offsets = append(offsets, v.y-rate*v.t)
+	}
+	intercept := median(offsets)
+	var sum float64
+	for _, v := range offsets {
+		sum += math.Pow(v-intercept, 2)
+	}
+	rms := math.Sqrt(sum / float64(len(obs)))
+	delta := rate - tracking.Sidereal
+	s.Robust = &rate
+	s.RobustRMS = &rms
+	s.RobustError = &delta
+	if s.Latency.Request == nil || s.Latency.Mid == nil {
+		return
+	}
+	a, b, c := *s.Latency.Request, *s.Latency.Mid, *s.Steady
+	sensitivity := max(a, b, c) - min(a, b, c)
+	s.Sensitivity = &sensitivity
+	if s.Count < 5 {
+		return
+	}
+	s.Quality = "nominal"
+	if s.Anomalies > 0 || s.Missing > 0 || s.Latency.High > 0 || sensitivity >= tracking.Sidereal*.0005 {
+		s.Quality = "degraded"
+	}
 }

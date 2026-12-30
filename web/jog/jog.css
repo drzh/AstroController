@@ -139,3 +139,10 @@ body.fallback main{pointer-events:none}
 #candidate{color:var(--act)}
 #history p{padding:.4em;border-bottom:1px solid var(--line)}
 @media(max-height:420px){#siderealPanel select{padding:2px}#siderealPanel{font-size:.94em}}
+#openDiag{font-size:.85em;padding:.25em .45em}
+#diagDialog[open]{grid-template-columns:minmax(0,1fr)}
+#diagDialog .row{flex-wrap:wrap}
+#diagDialog .row:last-of-type{position:sticky;bottom:0;background:var(--sheet)}
+#diagStop{background:#ff514c;color:#250104}
+#diagStatus{color:var(--act)}
+@media(max-height:420px){#diagDialog[open]{gap:5px}#diagDialog select{padding:3px}}

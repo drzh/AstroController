@@ -15,6 +15,8 @@ const zeroObservationWindow = 5 * time.Second
 type OpenJog func(context.Context) (mount.JogDevice, error)
 
 type JogInput struct {
+	DiagnosticOptions
+	TrackingOff        bool   `json:"trackingOff"`
 	RateProfile        string `json:"rateProfile,omitempty"`
 	PowerCycled        bool   `json:"powerCycled,omitempty"`
 	Seconds            int    `json:"seconds,omitempty"`
@@ -59,6 +61,8 @@ func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareI
 }
 
 type JogState struct {
+	TransactionGeneration       uint64                `json:"transactionGeneration,omitempty"`
+	Diagnostics                 *Diagnostics          `json:"diagnostics,omitempty"`
 	RateProfile                 string                `json:"rateProfile,omitempty"`
 	StopVerificationCompletedAt int64                 `json:"stopVerificationCompletedAt,omitempty"`
 	PowerCycleRequired          bool                  `json:"powerCycleRequired,omitempty"`
@@ -234,6 +238,12 @@ func (s *Supervisor) JogInput(in JogInput) error {
 	if in.PowerCycled {
 		return ErrJog
 	}
+	if in.Action == "diagnose" {
+		return s.beginDiagnostics(in, now)
+	}
+	if in.DiagnosticOptions != (DiagnosticOptions{}) || in.TrackingOff {
+		return ErrJog
+	}
 	confirmed := in.Clear && in.Exclusive && in.Stationary && in.Power
 	manual := in.Action == "arm" && in.AcceptMotion && !in.AcceptTrackingZero && !in.AcceptSidereal && in.Rate >= 1 && in.Rate <= 9
 	trackingZero := in.Action == "tracking_zero" && in.AcceptTrackingZero && !in.AcceptMotion && !in.AcceptSidereal && in.Rate == 0
@@ -252,7 +262,7 @@ func (s *Supervisor) JogInput(in JogInput) error {
 			begin: make(chan struct{}), stop: make(chan struct{}), recheck: make(chan struct{}),
 			done: make(chan struct{}), last: in.Seq, cancel: cancel,
 		}
-		j.state = JogState{Phase: "checking", RateProfile: in.RateProfile, Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
+		j.state = JogState{TransactionGeneration: j.state.Generation + 1, Phase: "checking", RateProfile: in.RateProfile, Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
 		go s.jogWorker(ctx, run, trackingZero, sidereal, in.Seconds)
 		go s.jogWatch(run)
@@ -373,6 +383,9 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		case sidereal && result.Attempted && !stableRecheck(j.state):
 			j.state.Phase = "fault"
 			j.state.Reason = "recheck_failed"
+		case sidereal && result.TimeoutReason == "START_timeout":
+			j.state.Phase = "fault"
+			j.state.Reason = "start_timeout"
 		case result.SampleFault:
 			j.state.Phase = "fault"
 			j.state.Reason = "sample_failed"
@@ -515,7 +528,8 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		}
 	}
 	if sidereal {
-		trial := mount.SiderealTrial{Seconds: seconds, Profile: s.JogStatus().RateProfile}
+		st := s.JogStatus()
+		trial := mount.SiderealTrial{Seconds: seconds, Profile: st.RateProfile, Generation: st.TransactionGeneration}
 		trial.Progress = func(snapshot mount.JogResult) {
 			s.mu.Lock()
 			defer s.mu.Unlock()

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"time"
 
 	"astrocontroller/core/protocol"
 	"astrocontroller/core/transport"
@@ -68,13 +67,13 @@ func checkExchange(ctx context.Context, c net.Conn, request protocol.Frame, reco
 	if err != nil {
 		return nil, err
 	}
-	timeout := time.Second
+	timeout := VersionTimeout
 	switch request.Command {
 	case protocol.Position:
-		timeout = 3 * time.Second
+		timeout = CheckedPositionTimeout
 	case 0x06, 0x07:
 		// Packet 171 completes a DEC zero reply after 1.117 s.
-		timeout = 2 * time.Second
+		timeout = DECStopTimeout
 	}
 	return transport.ExchangeWithTimeout(ctx, c, raw, timeout, func(stream io.Reader) ([]byte, error) {
 		if record != nil {

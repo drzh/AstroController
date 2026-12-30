@@ -4,6 +4,15 @@ import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ diag:['诊断','Link'],diagTitle:['通信诊断','Communication Diagnostics'],
+ diagInfo:['仅查位置，每轮各选定轴一次。B 取消查询，不能让电机停转。异常立即物理断电。','One position read per selected axis per round. B cancels reads only. Cut power if motion is unexpected.'],
+ diagConsent:['已确认双轴静止、跟踪关闭，且无其他控制端。','Both axes are stationary, tracking is off and other controllers are disconnected.'],
+ rounds:['轮数','Rounds'],interval:['间隔','Interval'],diagStart:['开始 · A','Start · A'],diagStop:['取消诊断 · B','Cancel · B'],
+ diagnosing:['只读查询中','Reading positions'],completed:['查询完成','Finished'],encoder_motion:['编码器变化，终止诊断。立即检查并物理断电。','Encoder changed. Check mount and cut power now.'],
+ diagRates:['成功 / 超时 / 迟到','OK / timeout / late'],diagFailed:['查询失败，请检查链路','Query failed. Check link'],
+ start_timeout:['启动超时，已清零并复测。请核实停转。','Start timed out. Zeros and recheck complete. Verify stop.'],
+ insufficient:['样本不足，结果不可靠','Insufficient samples · unreliable'],degraded:['测量质量受限','Degraded quality'],nominal:['测量质量正常','Nominal quality'],
+ preferred:['首选','Preferred'],alternate:['备选','Backup'],robust:['稳健速率','Robust rate'],
  original:['原始 Original','Original'],experimental:['实验性 · Experimental','Experimental'],
  compare:['本次会话 · 对照结果','Compare session trials'],
  suggest:['建议复测（不自动应用）','Retest candidate (manual only)'],
@@ -136,7 +145,7 @@ const t=id=>{
 const historyRows=new Map()
 for(const name of words.keys())$('profile').add(new Option(name,name))
 function rateLabel(name){
- return name==='Original'?t('original'):t('experimental')+' '+name.slice(-1)
+ return name==='Original'?t('original'):t('experimental')+' '+name.slice(-1)+(name.endsWith('B')?' · '+t('preferred'):name.endsWith('C')?' · '+t('alternate'):'')
 }
 function wordLabel(name){
  const word=words.get(name)
@@ -177,7 +186,7 @@ for(let rate=1;rate<=9;rate++){
 const arrows=[...document.querySelectorAll('[data-dir]')]
 let active=null,physical=0,neutral=false,waiting=false,pulse
 const display=screenOption(api,!!key)
-const engaged=()=>['checking','ready','starting','held','tracking','stopping','measuring','zeroing','observing','sampling'].includes(state.phase)
+const engaged=()=>['diagnosing','checking','ready','starting','held','tracking','stopping','measuring','zeroing','observing','sampling'].includes(state.phase)
 const usable=()=>online && !document.hidden && socket.readyState===1
 async function api(path,body){
  const r=await fetch('/api/v1/'+path,{
@@ -269,7 +278,7 @@ function zeroStatus(phase){
   return ['locked',strings[state.reason]?state.reason:'cancelled']
  }
 }
-const sameMode=()=>Boolean(state.trackingZero)===zeroMode && Boolean(state.siderealNorth)===siderealMode
+const sameMode=()=>!state.diagnostics && Boolean(state.trackingZero)===zeroMode && Boolean(state.siderealNorth)===siderealMode
 function paintZero(phase){
  const [label,note]=zeroStatus(phase)
  $('phase').textContent=t(label)
@@ -295,7 +304,7 @@ function siderealStatus(phase){
  case 'tracking':return ['trackingNow','trackWatch']
  case 'stopping':return ['stopping','ending']
  case 'measuring':case 'observing':case 'sampling':return [phase,'trackStopped']
- case 'fault':return ['trackFault',state.reason==='sample_failed'?'sample_failed':state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
+ case 'fault':return ['trackFault',state.reason==='start_timeout'?'start_timeout':state.reason==='sample_failed'?'sample_failed':state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
  case 'done':return ['trackDone',state.reason==='lease'?'lease':'trackReview']
  default:{
   if(!sameMode() || !state.reason)return ['locked','trackIdle']
@@ -364,7 +373,7 @@ function paintManual(phase,busy){
 }
 function paint(){
  const phase=!online?'offline':sameMode()?state.phase:'locked'
- document.body.dataset.phase=phase
+ document.body.dataset.phase=online && state.diagnostics?state.phase:phase
  const ms=state.remainingMs
  $('timer').textContent=ms>0?(ms/1000).toFixed(1)+' s':''
  const windowMs=phase==='ready'?15000:phase==='observing'?5000:siderealMode?Number($('stage').value)*1000:10000
@@ -373,6 +382,12 @@ function paint(){
  $('arm').disabled=!online || busy || state.phase==='fault' || observedProblem()
  $('siderealMode').disabled=$('switchMode').disabled=$('arm').disabled
  $('openLab').disabled=$('arm').disabled
+ $('openDiag').disabled=$('arm').disabled && !state.diagnostics
+ if(state.diagnostics){
+  $('phase').textContent=diagLabel()
+  $('note').textContent=t('diagInfo')
+ }
+ paintDiagnostics()
  $('recover').hidden=!online || !state.powerCycleRequired
  $('report').disabled=busy
  $('theme').disabled=$('lang').disabled=!online || busy
@@ -492,6 +507,11 @@ window.astroInput=(bits,axes,at)=>{
  const prior=physical
  physical=bits||0
  if($('verify').open)$('confirm').disabled=!confirmed() || !!physical
+ if($('diagDialog').open){
+  if(bits==null || bits&2)halt()
+  else if(bits===1 && prior===0 && at<=Date.now() && Date.now()-at<=200)beginDiagnostics()
+  return
+ }
  if($('lab').open){labInput(bits,prior,at);return}
  if(bits==null || bits&2){halt();return}
  if(!online || zeroMode)return
@@ -599,7 +619,12 @@ function updateReport(){
   delete log.postChanges
   log.observation={movement,stop}
  }
- $('log').textContent=JSON.stringify(log,null,2)
+ if(siderealMode){
+  const {startAckAt,stopLatencyMs}=log.result
+  Object.assign(log,{startAckAt,stopLatencyMs:stopLatencyMs??0})
+  for(const k of ['startTxAt','startEchoAt','startAckAt','stopRequestedAt','firstStopTxAt','raZeroTxAt','raZeroEchoAt','raZeroAckAt','decZeroTxAt','decZeroEchoAt','decZeroAckAt','stopVerificationCompletedAt','timeoutReason','faultReason'])if(log[k]==null)log[k]=null
+ }
+ $('log').textContent=JSON.stringify(log,null,siderealMode?0:2)
  if(siderealMode && log.result.attempted)compareTrials(log)
  paint()
 }
@@ -675,7 +700,10 @@ $('report').onclick=()=>{
    const text=estimate==null?'—':estimate.toFixed(3)+'″/s'
    $('reportMessage').textContent=t('estimate')+'  '+text+' · '+t('targetRate')+'  +15.041067″/s · '+state.rateProfile+' '+(state.rateWordHex||'—')
    const stats=state.trackingStats
+   if(!stats)$('reportMessage').textContent+=' · '+t('insufficient')
    if(stats){
+    $('reportMessage').textContent+=' · '+t(stats.measurementQuality)
+    if(stats.robustArcsecPerSec!=null)$('reportMessage').textContent+=' · '+t('robust')+' '+stats.robustArcsecPerSec.toFixed(5)+'″/s · RTT P95 '+stats.communicationLatency.p95RttMs+' ms'
     const steady=stats.steadyArcsecPerSec
     if(steady!=null)$('reportMessage').textContent+=' · '+stats.rateErrorPercent.toFixed(4)+'% · '+t('positionError')+' '+stats.cumulativeErrorArcsec.toFixed(2)+'″ · RMS '+stats.fitResidualRmsArcsec.toFixed(2)+'″'
     const delay=stats.estimatedStartupMs
@@ -751,7 +779,54 @@ async function init(){
    historyRows.set(row.id,row)
   }
   state=next
+  if(next.diagnostics && !engaged())exportDiagnostics()
   translate()
  }
 }
 init().catch(disconnected)
+
+function diagLabel(){
+ if(engaged())return t('diagnosing')
+ if(['completed','encoder_motion','cancelled'].includes(state.reason))return t(state.reason)
+ return t('diagFailed')+' · '+state.reason
+}
+function paintDiagnostics(){
+ const d=state.diagnostics
+ const busy=waiting || engaged()
+ for(const id of ['diagConsent','diagAxes','rounds','interval','diagClose'])$(id).disabled=busy
+ $('diagStart').disabled=!online || busy || state.phase==='fault' || !$('diagConsent').checked || observedProblem()
+ $('diagStop').disabled=!busy
+ $('diagJSON').hidden=$('diagCSV').hidden=busy || !d
+ const pct=n=>(n*100).toFixed(1)+'%'
+ $('diagStatus').textContent=d?[state.source,diagLabel(),d.queries+'/'+d.total,t('diagRates'),
+  [d.successRate,d.timeoutRate,d.lateRate].map(pct).join(' / ')].join(' · '):''
+}
+function exportDiagnostics(){
+ const {source,reason,armedAt,diagnostics}=state
+ const metadata={scenario:'communication_diagnostics',appVersion:version,armedAt,source,reason}
+ const rows=diagnostics.rows||[]
+ $('diagLog').textContent=JSON.stringify({...metadata,...diagnostics})
+ const keys=['axis','txAt','echoAt','rxAt','tx','echo','rx','rttMs','timeout','status','count','deltaCounts']
+ const lines=[[...Object.keys(metadata),...keys].join(',')]
+ for(const row of rows)lines.push([...Object.values(metadata),...keys.map(k=>row[k])].join(','))
+ $('diagTable').textContent=JSON.stringify({...metadata,csv:lines.join('\r\n')+'\r\n'})
+}
+function beginDiagnostics(){
+ if($('diagStart').disabled || !$('diagDialog').open || !usable() || !document.hasFocus())return
+ waiting=true
+ $('diagConsent').checked=false
+ send('diagnose',{stationary:true,trackingOff:true,exclusive:true,rounds:Number($('rounds').value),
+  intervalMs:Number($('interval').value),axes:$('diagAxes').value})
+ paint()
+}
+$('openDiag').onclick=()=>{
+ if(engaged() || waiting || physical)return
+ $('diagConsent').checked=false
+ paintDiagnostics()
+ $('diagDialog').showModal()
+}
+$('diagConsent').onchange=paintDiagnostics
+$('diagStart').onclick=e=>{if(e.isTrusted && !physical)beginDiagnostics()}
+$('diagClose').onclick=()=>$('diagDialog').close()
+$('diagDialog').oncancel=e=>{if(engaged() || waiting){e.preventDefault();halt()}}
+$('diagStop').onclick=()=>halt()

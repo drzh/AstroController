@@ -1,4 +1,23 @@
-# v0.7.4 验收记录
+# v0.7.5 验收记录
+
+## v0.7.5 软件和离线测试通过，实机待验
+
+Go vet 通过。Go 常规及竞态各 227 项（含子测试），Python 7、Node 4、Android JVM 9、Playwright 46 项全部通过。原始帧和模拟回放结果分别记录。已核对安装包 0.7.5-jog、versionCode 22、签名与双 ABI。[完整报告、源码行号与 SHA-256](RELEASE-0.7.5.md)。本版未连接或操作真实设备。实机通讯、蓝牙导出、运动停止及夜间光学待验。
+
+## v0.7.4 现场证据 · 2026-12-30
+
+同一台 CG-5，RA 与 DEC 均为 5.07。以下四份原始 JSON 与上传文件逐字节相同，349 帧 AUX 的长度及校验和均已核对。四轮现场 movement 和 stop 都是 unknown。表中时长为指令区间。
+
+| 实机日志 | 配置 | 秒 | 启动 / RA 停止 / DEC 停止 ACK | 停后 RA / DEC 计数差 | 结论 |
+|---|---|---:|---|---|---|
+| [16:35:36](acceptance/AstroController_20261230_163536_951_sidereal_north.txt) | Original 003BB7 | 59.876 | 是 / 是 / 是 | 0 / 0 | 完整限时，补充对照 |
+| [16:37:10](acceptance/AstroController_20261230_163710_665_sidereal_north.txt) | B 003C29 | 0.300 | 未确认 / 未确认 / 是 | 未知 | 启动超时，停机未确认 |
+| [16:39:03](acceptance/AstroController_20261230_163903_217_sidereal_north.txt) | B 003C29 | 35.982 | 是 / 是 / 是 | 0 / 0 | DEC 采样超时，提前结束 |
+| [16:40:11](acceptance/AstroController_20261230_164011_021_sidereal_north.txt) | C 003C2A | 59.805 | 是 / 是 / 是 | 0 / 0 | 完整限时，189 ms 尖峰 |
+
+第一次 B 记录的单调 commandIntervalMs 为 300，两个 UTC TX 字段相减为 301 ms。首个 RA 清零发送之后 150 ms 才收到启动及清零帧。第二次 B 在 DEC 查询约 401 ms 后请求停止，位置回复约 614 ms 到达。详见[事务复盘](AUX_TRANSACTION_MODEL.md)。离线重放不改变原始停机判定。
+
+B 首选复测、C 备选。仪器时延影响、实机停止与夜间光学仍待验证，未通过最终校准。参见[测量对照](TRACKING_CALIBRATION.md)和[下一轮步骤](ANDROID.md)。
 
 ## v0.7.4 软件及离线验证通过 · 2026-12-30
 

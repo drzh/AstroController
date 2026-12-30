@@ -13,15 +13,21 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 
-private const val REPORT_TYPE = "text/plain"
+private fun reportType(name: String?) = when (name?.substringAfterLast('.')) {
+    "csv" -> "text/csv"
+    "json" -> "application/json"
+    else -> "text/plain"
+}
 
 internal fun jogShareIntent(context: Context, log: String): Intent {
     val report = JSONObject(log)
-    val file = JogReports(context.cacheDir).save(log, report.getString("scenario"), report.getLong("armedAt"))
+    val csv = report.getString("scenario") == "communication_diagnostics" && report.has("csv")
+    val file = JogReports(context.cacheDir).save(if (csv) report.getString("csv") else log,
+        report.getString("scenario"), report.getLong("armedAt"), csv = csv)
     val uri = Uri.Builder().scheme("content").authority(context.packageName + ".reports")
         .appendPath(file.name).build()
     return Intent(Intent.ACTION_SEND).apply {
-        type = REPORT_TYPE
+        type = reportType(file.name)
         putExtra(Intent.EXTRA_STREAM, uri)
         clipData = ClipData.newUri(context.contentResolver, file.name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -38,7 +44,7 @@ class JogReportProvider : ContentProvider() {
         return JogReports(requireNotNull(context).cacheDir).resolve(name)
     }
 
-    override fun getType(uri: Uri) = REPORT_TYPE
+    override fun getType(uri: Uri) = reportType(uri.lastPathSegment)
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException()

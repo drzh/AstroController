@@ -11,8 +11,8 @@ android {
         applicationId 'org.astrocontroller.demo'
         minSdk 26
         targetSdk 35
-        versionCode 21
-        versionName '0.7.4'
+        versionCode 22
+        versionName '0.7.5'
         manifestPlaceholders = [appLabel: 'AstroController DEMO']
     }
     buildFeatures { buildConfig = true }

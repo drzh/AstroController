@@ -241,7 +241,7 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 				}
 			}
 			out := <-result
-			if out.RA != (mode != "ra_lost") || !out.DEC || out.SampleFault != (mode != "stop_pending") {
+			if out.RA != (mode != "ra_lost" && mode != "ra_retry") || !out.DEC || out.SampleFault != (mode != "stop_pending") {
 				t.Fatal(out)
 			}
 			want := 1

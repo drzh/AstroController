@@ -36,6 +36,17 @@ class JogReportsTest {
         assertEquals("second", reports.resolve(second.name).readText())
     }
 
+    @Test fun diagnosticExports() {
+        val reports = JogReports(cache.root)
+        for (csv in listOf(true, false)) {
+            val payload = "x".repeat(580000)
+            val f = reports.save(payload, "communication_diagnostics", start, zone, csv)
+            assertEquals(if (csv) "csv" else "json", f.extension)
+            assertEquals(payload, reports.resolve(f.name).readText())
+        }
+        assertThrows(IllegalArgumentException::class.java) { reports.save("x", "jog_once", start, zone, true) }
+    }
+
     @Test fun longSimulationReport() {
         val reports = JogReports(cache.root)
         val log = "x".repeat(100000)

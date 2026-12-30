@@ -68,12 +68,17 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if ((diagnostic || jog) && request.isForMainFrame && request.hasGesture() && allowed(request.url)
                         && request.url.path == "/share" && allowed(Uri.parse(view.url ?: ""))) {
-                        val field = if (jog && request.url.query == "lab") "labLog" else "log"
+                        val field = if (jog) when (request.url.query) {
+                            "lab" -> "labLog"
+                            "json" -> "diagLog"
+                            "csv" -> "diagTable"
+                            else -> "log"
+                        } else "log"
                         view.evaluateJavascript("document.getElementById('$field').textContent") { result ->
                             if (browser !== view) return@evaluateJavascript
                             try {
                                 val log = JSONTokener(result ?: "null").nextValue() as? String
-                                require(!log.isNullOrBlank() && log.length <= (if (jog) 524288 else 16384))
+                                require(!log.isNullOrBlank() && log.length <= (if (field.startsWith("diag")) 1048576 else if (jog) 524288 else 16384))
                                 val send = if (jog) jogShareIntent(this@MainActivity, log)
                                 else Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
