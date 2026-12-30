@@ -1,12 +1,12 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.6
+# AstroController v0.6.8
 
-**本版只需安装 Android Jog。** 同签名 APK 可覆盖升级 v0.6.5。仅限已核实的 CG-5、自制 AUX 转接器和 SkyPortal。无线断线可能导致电机持续运动。使用时须在场并能随时物理断电。界面默认中文，点 EN 可切换英文。
+**本版只需安装 Android Jog。** 同签名 APK 可覆盖升级 v0.6.7。仅限已核实的 CG-5、自制 AUX 转接器和 SkyPortal。无线断线可能导致电机持续运动。使用时须在场并能随时物理断电。界面默认中文，点 EN 可切换英文。
 
 | 入口 | 构建或启动方式 | 用途 |
 |---|---|---|
-| Jog | `dist/AstroController-jog-debug.apk` | 1～9 档单轴点动、跟踪清零、双轴读数和日志 |
+| Jog | `dist/AstroController-jog-debug.apk` | 1～9 档单轴点动、跟踪清零、北半球恒星短测和日志 |
 | Inspect | `--real` 或 Android Inspect | 桌面离线诊断。已安装的 Android 版可手动只读查询 |
 | Zero Check | Android Zero Check | 独立双轴手动零速测试 |
 | Demo | `--demo` 或 Android Demo | 模拟手柄、跟踪和校准 |
@@ -21,17 +21,30 @@
 .\dist\AstroController.exe --real
 ```
 
+## Android 北半球恒星短测
+
+仅限已核实的 CG-5 和 SkyPortal。卸下镜筒和配重，确认两轴及线缆净空、设备静止、跟踪关闭，退出其他控制软件，现场人员须能立即物理断电。
+
+1. 点“恒星短测 → 准备短测”，核对清单并确认本轮。程序检查两轴 MC 5.07、双轴跟踪清零回执和初始位置。
+2. 在[等待开始](docs/jog-sidereal-ready.png)的 15 秒内点“开始跟踪”或按 **A**。程序复核 RA 固件后，向 RA 发一次固定正向速率，DEC 保持零速。[倒计时](docs/jog-sidereal.png)期间请观察设备。
+3. 随时点“停止跟踪”或按 **B**。程序会在 30 秒上限前自动请求双轴清零。断线后电机可能继续运动。**运动异常或停转不明时立即物理断电。**
+4. 双轴回执齐全后读取位置，等 5 秒再复测。填写现场观察并分享[验收日志](docs/jog-sidereal-report.png)，文件以 `_sidereal_north.txt` 结尾。RA 估算速率按计数差和指令时长计算。截图为模拟数据。
+
+[现场步骤](docs/ANDROID.md#北半球恒星短测) · [验收标准](docs/ACCEPTANCE.md#v068-北半球恒星短测)
+
 ## 跟踪清零与日志
 
-用户确认 v0.6.5 在 CG-5 上的四方向点动均正常。v0.6.6 增加单独确认的跟踪零速检查，禁止启动跟踪。可先离线点“验收与日志”核对空记录提示。旧 WebView 无法显示摘要时仍可打开原始 JSON 并分享。
+“验收与日志 → 分享日志”会将完整 JSON 保存为[带时间戳的蓝牙附件](docs/ANDROID.md#蓝牙分享验收文件)。例如 `AstroController_20261229_203041_650_tracking_zero.txt`，文件名使用本轮开始的本地时间，精确到毫秒。点动文件以 `_jog_once.txt` 结尾。JSON 中另有 `startedAtUtc`。
+
+v0.6.7 已通过静止状态下的双轴跟踪清零验收。两轴回执齐全，三组编码器读数一致，现场观察为静止，导出文件名和 JSON 均通过核对。若初始固件查询失败，页面会显示失败轴、错误类别和耗时。
 
 1. 卸下镜筒和配重，检查两轴与线缆净空，人在电源旁，确认两轴静止且跟踪已关闭。退出其他控制软件，核实 SkyPortal 热点。
-2. 点击“跟踪清零 → 准备清零”，核实[清单](docs/jog-tracking-confirm.png)并确认一次。程序核对两轴 MC 5.07、读取初始位置，依次发送 RA 和 DEC 跟踪零速，各一次。RA 帧由资料推导，DEC 帧与官方 App 抓包一致。
-3. 回执齐全后程序读一次位置，等 5 秒再读一次。核对[两次清零后读数](docs/jog-tracking-zero.png)，在[验收与日志](docs/jog-tracking-report.png)填写现场状态并分享 JSON。B 键可取消剩余步骤。**运动异常或无法确认静止时立即物理断电。** 读数相同只表示该时段净变化为零。[验收标准](docs/ACCEPTANCE.md#v066-跟踪清零与日志) · [协议证据](docs/PROTOCOL.md#v066-跟踪清零)
+2. 点击“跟踪清零 → 准备清零”，核实[清单](docs/jog-tracking-confirm.png)并确认一次。程序核对两轴 MC 5.07、读取初始位置，依次发送 RA 和 DEC 跟踪零速，各一次。v0.6.7 的静止台架实测已取得这两条清零指令的回执。
+3. 回执齐全后程序读一次位置，等 5 秒再读一次。核对[两次清零后读数](docs/jog-tracking-zero.png)，在[验收与日志](docs/jog-tracking-report.png)填写现场状态并分享 JSON。B 键可取消剩余步骤。**运动异常或无法确认静止时立即物理断电。** 读数相同只表示该时段净变化为零。[验收标准](docs/ACCEPTANCE.md#v067-验收文件) · [协议证据](docs/PROTOCOL.md#v066-跟踪清零)
 
 ## Android 实机点动
 
-1. 打开 [Jog v0.6.6](docs/jog-locked.png)，确认左上角版本。卸下镜筒和配重，确认两轴与线缆有足够空间，设备静止且跟踪已关闭。退出其他控制软件，核实热点。
+1. 打开 [Jog v0.6.8](docs/jog-locked.png)，确认左上角版本。卸下镜筒和配重，确认两轴与线缆有足够空间，设备静止且跟踪已关闭。退出其他控制软件，核实热点。
 2. 在 1～9 档中选择档位。初次建议用默认 6 档短按。点“准备点动”，核对[现场清单](docs/jog-confirm.png)，在清单下方一次确认全部条件。双轴 MC 5.07、手动零速回执和位置读数通过后出现[就绪界面](docs/jog-ready.png)。
 3. 15 秒内按住一个屏幕方向，或按住 L2 再按十字键。左右为 RA−、RA+，上下为 DEC+、DEC−。每轮只动一轴，复核所选轴固件后发令。10 秒为按住上限，输入超时为 500 ms。点动停止只清除手动速度。
 4. 松开、按 B 或“停止点动”请求两轴手动零速，活动轴优先。**运动异常或无法确认停转时立即物理断电。** 回执不完整会[锁定会话](docs/jog-fault.png)。

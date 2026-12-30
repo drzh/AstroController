@@ -15,13 +15,15 @@ func TestJogWireOrder(t *testing.T) {
 		axis     mount.Axis
 		positive bool
 		tx, rx   string
+		sidereal bool
 	}{
-		{mount.RA, true, "3b0420102401a7", "3b0410202401a7"},
-		{mount.RA, false, "3b0420102501a6", "3b0410202501a6"},
-		{mount.DEC, true, "3b0420112401a6", "3b0411202401a6"},
-		{mount.DEC, false, "3b0420112501a5", "3b0411202501a5"},
+		{mount.RA, true, "3b0420102401a7", "3b0410202401a7", false},
+		{mount.RA, false, "3b0420102501a6", "3b0410202501a6", false},
+		{mount.DEC, true, "3b0420112401a6", "3b0411202401a6", false},
+		{mount.DEC, false, "3b0420112501a5", "3b0411202501a5", false},
+		{mount.RA, true, "3b06201006003bb7d2", "3b0410200601c5", true},
 	} {
-		for _, mode := range []string{"normal", "released_before_ack", "lost_start", "bad_start", "lost_zero", "wrong_echo", "lost_second", "lost_link", "cancelled"} {
+		for _, mode := range []string{"normal", "released_before_ack", "lost_start", "bad_start", "lost_zero", "wrong_echo", "premature_zero", "lost_second", "lost_link", "cancelled"} {
 			t.Run(direction.tx+"/"+mode, func(t *testing.T) {
 				client, peer := net.Pipe()
 				defer peer.Close()
@@ -32,7 +34,12 @@ func TestJogWireOrder(t *testing.T) {
 				}
 				result := make(chan mount.JogResult, 1)
 				go func() {
-					result <- celestron.JogOnce(client, direction.axis, direction.positive, 1, release, func() { close(active) })
+					onStart := func() { close(active) }
+					if direction.sidereal {
+						result <- celestron.SiderealNorth(client, release, onStart)
+					} else {
+						result <- celestron.JogOnce(client, direction.axis, direction.positive, 1, release, onStart)
+					}
 					client.Close()
 				}()
 				read := func(tx string) {
@@ -51,6 +58,10 @@ func TestJogWireOrder(t *testing.T) {
 				}
 				ra, dec := "3b0420102400a8", "3b0420112400a7"
 				ar, dr := "3b0410202401a7", "3b0411202401a6"
+				if direction.sidereal {
+					ra, dec = "3b06201006000000c4", "3b06201107000000c2"
+					ar, dr = "3b0410200601c5", "3b0411200701c3"
+				}
 				if direction.axis == mount.DEC {
 					ra, dec, ar, dr = dec, ra, dr, ar
 				}
@@ -65,6 +76,8 @@ func TestJogWireOrder(t *testing.T) {
 				}
 				read(direction.tx)
 				switch mode {
+				case "premature_zero":
+					reply(direction.tx + direction.rx + ra + ar)
 				case "bad_start":
 					reply(direction.tx + "3b0410202401a8")
 				case "lost_start":

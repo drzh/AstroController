@@ -54,7 +54,37 @@ func JogOnce(conn net.Conn, axis mount.Axis, positive bool, rate int, release <-
 	if axis == mount.DEC {
 		first, other = other, first
 	}
-	start := jogFrame(first, positive, byte(rate))
+	return runMotion(conn, motionFrames{
+		start:  jogFrame(first, positive, byte(rate)),
+		stop:   jogFrame(first, true, 0),
+		second: jogFrame(other, true, 0),
+		limit:  mount.JogLimit, zeroTimeout: 650 * time.Millisecond,
+	}, release, started)
+}
+
+// SiderealNorth uses the exact RA request from SkyPortal stream 5 packet 369.
+// No caller-supplied rate, direction or motor address enters this path.
+func SiderealNorth(conn net.Conn, stop <-chan struct{}, started func()) mount.JogResult {
+	start, _ := (protocol.Frame{From: protocol.App, To: protocol.RA, Command: 0x06, Data: []byte{0, 0x3b, 0xb7}}).Encode()
+	ra, _ := trackingZeroFrame(protocol.RA)
+	dec, _ := trackingZeroFrame(protocol.DEC)
+	first, _ := ra.Encode()
+	second, _ := dec.Encode()
+	return runMotion(conn, motionFrames{
+		start: start, stop: first, second: second,
+		limit: mount.SiderealStopAfter, zeroTimeout: 2 * time.Second,
+	}, stop, started)
+}
+
+type motionFrames struct {
+	start, stop, second []byte
+	limit, zeroTimeout  time.Duration
+}
+
+// Keep the stream open for priority zero writes even when the supervisor
+// cancels preflight or the foreground lease expires during the start ACK.
+func runMotion(conn net.Conn, frames motionFrames, release <-chan struct{}, started func()) (out mount.JogResult) {
+	start, stop, second := frames.start, frames.stop, frames.second
 	r := bufio.NewReaderSize(conn, 64)
 	if conn.SetReadDeadline(time.Now().Add(300*time.Millisecond)) != nil {
 		return out
@@ -75,11 +105,11 @@ func JogOnce(conn net.Conn, axis mount.Axis, positive bool, rate int, release <-
 		case <-release:
 		case out.StartAck = <-pending:
 			pending = nil
-			if out.StartAck {
+			if out.StartAck && r.Buffered() == 0 {
 				started()
 				// Watch for EOF or unsolicited bytes during the hold. Never
 				// consume a stop response while this monitor is active.
-				if r.Buffered() == 0 && conn.SetReadDeadline(time.Now().Add(mount.JogLimit+100*time.Millisecond)) == nil {
+				if conn.SetReadDeadline(startTime.Add(frames.limit)) == nil {
 					lost := make(chan struct{})
 					go func() { _, _ = r.Peek(1); close(lost) }()
 					select {
@@ -97,16 +127,17 @@ func JogOnce(conn net.Conn, axis mount.Axis, positive bool, rate int, release <-
 	zeroTime := time.Now()
 	out.ZeroMS = zeroTime.UnixMilli()
 	out.CommandIntervalMS = zeroTime.Sub(startTime).Milliseconds()
-	stop := jogFrame(first, true, 0)
+	// Never credit bytes already buffered before we requested a stop.
+	// Only the pending reader may access r during an early stop.
+	clean := pending != nil || r.Buffered() == 0
 	sent := writeJog(conn, stop)
 	if pending != nil {
 		out.StartAck = <-pending
 	}
-	matched := out.StartAck && sent && conn.SetReadDeadline(time.Now().Add(650*time.Millisecond)) == nil && readJog(r, stop)
-	second := jogFrame(other, true, 0)
+	matched := clean && out.StartAck && sent && conn.SetReadDeadline(time.Now().Add(frames.zeroTimeout)) == nil && readJog(r, stop) && r.Buffered() == 0
 	sent = writeJog(conn, second)
-	secondAck := matched && sent && conn.SetReadDeadline(time.Now().Add(650*time.Millisecond)) == nil && readJog(r, second) && r.Buffered() == 0
-	if axis == mount.RA {
+	secondAck := matched && sent && conn.SetReadDeadline(time.Now().Add(frames.zeroTimeout)) == nil && readJog(r, second) && r.Buffered() == 0
+	if start[3] == protocol.RA {
 		out.RA, out.DEC = matched, secondAck
 	} else {
 		out.DEC, out.RA = matched, secondAck

@@ -41,6 +41,9 @@ func (d *testJogDevice) ManualZero(ctx context.Context, a mount.Axis) error {
 func (d *testJogDevice) TrackingZero(context.Context, mount.Axis) error {
 	panic("manual jog sent a tracking command")
 }
+func (d *testJogDevice) SiderealNorth(<-chan struct{}, func()) mount.JogResult {
+	panic("unexpected sidereal start")
+}
 func (d *testJogDevice) Frames() []mount.JogFrame { return nil }
 func (d *testJogDevice) Position(ctx context.Context, a mount.Axis) (uint32, error) {
 	d.positions = append(d.positions, a)
@@ -60,6 +63,9 @@ func (d *testJogDevice) Jog(a mount.Axis, b bool, rate int, stop <-chan struct{}
 	d.axis = a
 	d.positive = b
 	started()
+	if d.fail == "driver_limit" {
+		return mount.JogResult{CommandIntervalMS: mount.JogLimit.Milliseconds(), Attempted: true, StartAck: true, RA: true, DEC: true}
+	}
 	<-stop
 	return mount.JogResult{Attempted: true, StartAck: true, RA: true, DEC: d.fail != "fault"}
 }
@@ -78,7 +84,7 @@ func waitJog(t *testing.T, s *Supervisor, phase string) {
 }
 
 func TestJogInterlocks(t *testing.T) {
-	for _, mode := range []string{"version", "zero", "baseline", "post", "pause_post", "change_rate", "fresh", "released", "expired", "stale", "repeat", "wrong_axis", "lease", "limit", "close", "interrupt", "fault", "stop"} {
+	for _, mode := range []string{"version", "zero", "baseline", "post", "pause_post", "change_rate", "fresh", "released", "expired", "stale", "repeat", "wrong_axis", "lease", "limit", "driver_limit", "close", "interrupt", "fault", "stop"} {
 		t.Run(mode, func(t *testing.T) {
 			var clock atomic.Int64
 			clock.Store(1798508654518)
@@ -106,6 +112,12 @@ func TestJogInterlocks(t *testing.T) {
 			}
 			err := s.JogInput(in)
 			switch mode {
+			case "driver_limit":
+				waitJog(t, s, "done")
+				if st := s.JogStatus(); st.Reason != "limit" || !st.Result.RA || !st.Result.DEC {
+					t.Fatal(st)
+				}
+				return
 			case "released":
 				select {
 				case <-dev.fresh:

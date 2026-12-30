@@ -7,6 +7,10 @@ import (
 
 const JogLimit = 10 * time.Second
 
+// Request zero early so the watchdog tick and scheduler have headroom
+// within the 30 s trial. This is a host deadline, not a motor watchdog.
+const SiderealStopAfter = 30*time.Second - 100*time.Millisecond
+
 type JogFrame struct {
 	At        int64  `json:"at"`
 	Direction string `json:"direction"`
@@ -20,13 +24,14 @@ type JogPosition struct {
 }
 
 // A rate is fixed for one armed round. The driver owns the stream and
-// must attempt manual zero even if the nonzero request has no valid reply.
+// must attempt the matching zeros even if the nonzero request has no valid reply.
 type JogDevice interface {
 	Version(context.Context, Axis) (string, error)
 	ManualZero(context.Context, Axis) error
 	TrackingZero(context.Context, Axis) error
 	Position(context.Context, Axis) (uint32, error)
 	Frames() []JogFrame
+	SiderealNorth(stop <-chan struct{}, started func()) JogResult
 	Jog(axis Axis, positive bool, rate int, release <-chan struct{}, onStart func()) JogResult
 	Close()
 }

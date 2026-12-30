@@ -11,6 +11,7 @@ import (
 
 	"astrocontroller/core/mount"
 	"astrocontroller/core/safety"
+	"astrocontroller/core/tracking"
 	"astrocontroller/core/transport"
 	"astrocontroller/drivers"
 	"astrocontroller/drivers/celestron"
@@ -54,7 +55,9 @@ func (s *Server) InterruptJog() {
 }
 
 type jogReport struct {
-	PostChanges [2]*celestron.PositionChange `json:"postChanges"`
+	TargetArcsecPerSec float64                      `json:"targetArcsecPerSec,omitempty"`
+	EstimatedRA        *float64                     `json:"estimatedRaArcsecPerSec,omitempty"`
+	PostChanges        [2]*celestron.PositionChange `json:"postChanges"`
 	safety.JogState
 	Communication    string                       `json:"communication"`
 	Acknowledgements string                       `json:"acknowledgements"`
@@ -76,15 +79,26 @@ func describeJog(st safety.JogState) jogReport {
 	for axis, before := range st.Before {
 		report.Changes[axis] = jogDelta(before, st.After[axis])
 	}
+	if st.Sidereal || st.TrackingZero {
+		for axis, after := range st.After {
+			report.PostChanges[axis] = jogDelta(after, st.FollowUp[axis])
+		}
+	}
+	if st.Sidereal {
+		report.TargetArcsecPerSec = tracking.Sidereal
+		// The baseline precedes the user's start. Use the commanded interval
+		// for this estimate and retain the full sample interval in changes.
+		if d := report.Changes[mount.RA]; d != nil && st.Result.CommandIntervalMS > 0 && report.Acknowledgements == "confirmed" {
+			estimate := d.DeltaArcsec * 1000 / float64(st.Result.CommandIntervalMS)
+			report.EstimatedRA = &estimate
+		}
+	}
 	if st.TrackingZero {
 		if st.ZeroAttempted[mount.RA] {
 			report.Acknowledgements = "unconfirmed"
 			if st.ZeroAck[mount.RA] && st.ZeroAck[mount.DEC] {
 				report.Acknowledgements = "confirmed"
 			}
-		}
-		for axis, after := range st.After {
-			report.PostChanges[axis] = jogDelta(after, st.FollowUp[axis])
 		}
 		ra, dec := report.PostChanges[mount.RA], report.PostChanges[mount.DEC]
 		if ra != nil && dec != nil {

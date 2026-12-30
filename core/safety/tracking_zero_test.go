@@ -2,6 +2,8 @@ package safety
 
 import (
 	"context"
+	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +35,24 @@ func (d *testZeroRates) TrackingZero(ctx context.Context, axis mount.Axis) error
 func zeroConsent(at int64) JogInput {
 	return JogInput{Action: "tracking_zero", Generation: 1, Seq: 1, SentAt: at, Clear: true, Power: true,
 		Stationary: true, Exclusive: true, AcceptTrackingZero: true}
+}
+
+func TestFirmwareIssue(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		kind string
+	}{
+		{context.DeadlineExceeded, "timeout"},
+		{io.EOF, "connection_lost"},
+		{io.ErrUnexpectedEOF, "connection_lost"},
+		{context.Canceled, "cancelled"},
+		{errors.New("bad checksum"), "exchange_failed"},
+	} {
+		got := firmwareIssue(mount.DEC, 705*time.Millisecond, tc.err)
+		if got.Axis != "DEC" || got.ElapsedMS != 705 || got.Kind != tc.kind {
+			t.Fatal(got)
+		}
+	}
 }
 
 func TestSeparateTrackingZeroConsent(t *testing.T) {

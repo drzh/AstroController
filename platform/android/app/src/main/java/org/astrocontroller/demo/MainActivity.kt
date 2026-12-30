@@ -12,6 +12,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
+import android.widget.Toast
 import org.astrocontroller.bridge.Bridge
 import org.astrocontroller.bridge.Display
 
@@ -68,13 +69,18 @@ class MainActivity : Activity() {
                     if ((diagnostic || jog) && request.isForMainFrame && request.hasGesture() && allowed(request.url)
                         && request.url.path == "/share" && allowed(Uri.parse(view.url ?: ""))) {
                         view.evaluateJavascript("document.getElementById('log').textContent") { result ->
-                            val log = JSONTokener(result ?: "null").nextValue() as? String
-                            if (!log.isNullOrBlank() && log.length <= 16384 && browser === view) {
-                                val send = Intent(Intent.ACTION_SEND).apply {
+                            if (browser !== view) return@evaluateJavascript
+                            try {
+                                val log = JSONTokener(result ?: "null").nextValue() as? String
+                                require(!log.isNullOrBlank() && log.length <= 16384)
+                                val send = if (jog) jogShareIntent(this@MainActivity, log)
+                                else Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, log)
                                 }
                                 startActivity(Intent.createChooser(send, "AstroController"))
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "Cannot share log / 日志分享失败", Toast.LENGTH_LONG).show()
                             }
                         }
                     }

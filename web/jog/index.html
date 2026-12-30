@@ -14,6 +14,7 @@
 <header>
  <img src="/icon.svg" alt=""><h1>AstroController <span id="version">v{{version}}</span></h1>
  <b class="badge" id="mode">实机 · 点动</b><span class="grow"></span>
+ <button id="siderealMode" disabled></button>
  <button id="switchMode" disabled></button>
  <button id="keepScreenOn" aria-pressed="false" disabled><span class="full"></span><span class="short"></span></button>
  <button id="theme" disabled></button><button id="lang" disabled>EN</button>
@@ -41,6 +42,16 @@
    <button disabled data-dir="dec-" aria-label="DEC −">▼ DEC−</button>
   </div>
   <p id="hint" data-i="hint"></p>
+ </section>
+ <section class="controls" id="siderealPanel" hidden>
+  <div class="row"><h2 data-i="north"></h2><span data-i="trackLimit"></span></div>
+  <div class="row"><span data-i="targetRate"></span><b>RA +15.041″/s · DEC 0</b></div>
+  <div class="boards">
+   <div class="row"><span data-i="runDelta"></span><output id="runCounts">—</output></div>
+   <div class="row"><span data-i="afterDelta"></span><output id="driftCounts">—</output></div>
+   <div class="row"><span data-i="estimate"></span><output id="estimate">—</output></div>
+  </div>
+  <button class="primary" id="startTrack" disabled data-i="startTrack"></button>
  </section>
  <section id="zeroPanel" hidden>
   <div class="row"><h2 data-i="tracking"></h2><span data-i="followTime"></span></div>
@@ -84,7 +95,7 @@
   <div><span data-i="mechanical"></span><b id="mechanical"></b></div>
  </div>
  <table>
-  <thead><tr><th data-i="axis"></th><th id="fromLabel"></th><th data-i="to"></th><th id="laterLabel" data-i="later"></th><th id="deltaLabel"></th></tr></thead>
+  <thead><tr><th data-i="axis"></th><th id="fromLabel"></th><th id="toLabel" data-i="to"></th><th id="laterLabel" data-i="later"></th><th id="deltaLabel"></th><th id="driftLabel" data-i="stopDrift" hidden></th></tr></thead>
   <tbody id="samples"></tbody>
  </table>
  <div class="observations">

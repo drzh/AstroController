@@ -89,7 +89,11 @@ summary{cursor:pointer;padding:.3em}
 }
 
 [hidden]{display:none!important}
-#switchMode{border-color:var(--act);color:var(--act)}
+#siderealPanel h2{color:var(--act)}
+#siderealPanel output{color:var(--text);white-space:nowrap}
+#startTrack{min-height:2.65em}
+#startTrack:disabled{background:var(--surface);color:var(--muted);opacity:1}
+#siderealMode,#switchMode{border-color:var(--act);color:var(--act)}
 #zeroPanel{display:flex;flex-direction:column;justify-content:space-between;gap:.4em}
 #zeroPanel h2,#reportMessage{color:var(--act)}
 #zeroPanel span{color:var(--muted);font-size:.9em}
@@ -106,5 +110,8 @@ body.fallback main{pointer-events:none}
  header{gap:4px}
  header button{padding:5px}
  .badge{padding:.3em}
- #zeroPanel{font-size:.94em}
+ #zeroPanel,#siderealPanel{font-size:.94em}
+ header button{font-size:.94em}
+ :lang(en) #switchMode,:lang(en) #siderealMode{padding:4px}
+ #details td,#details th{padding:.22em .3em}
 }

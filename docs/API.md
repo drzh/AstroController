@@ -115,6 +115,20 @@ POST /api/v1/calibration 使用 generation、seq、sentAt 和整数 calibrationP
 - POST sample 的 `scenario=position_pair` 限 cg5 和 skyportal。`source=capture`，使用[历史计数](PROTOCOL.md#v063-位置对比与断线记录)计算，`ra.degrees` 与 `dec.degrees` 取第二次位置。无固件或本次采样，`sampledAt`、`elapsedMs` 均为 0。不生成本次报文，不接受 `comparePrevious=true`。
 - Zero Check 报告新增 `timing.ra` 和 `timing.dec`。`versionMs`、`manualZeroMs` 表示已尝试的请求从开始到验证结束或失败的耗时，单位毫秒。未尝试时省略。`error` 可为 `timeout`、`connection_lost`、`invalid_reply`、`cancelled`。这些时间无需记录原始报文，不能作为机械响应时间。
 
+## v0.6.8 北半球恒星短测
+
+沿用 Jog 认证 WebSocket、序号、代次及 250 ms 输入新鲜度检查。`arm_sidereal` 要求 `acceptSidereal`、`clear`、`power`、`exclusive`、`stationary` 全为真，其他授权均为假，档位为零且方向为空。预检依次核对固件、双轴跟踪清零与初始位置。`ready` 更新代次，15 秒内仅接受新鲜的 `start_sidereal` 启动。`starting` 或 `tracking` 期间用 `keepalive` 在本地续租。`stop` 优先处理。手动点动及跟踪清零各有独立授权。
+
+状态 `siderealNorth=true` 时，`trackingZeroAttempted`、`trackingZeroAck` 表示预检清零，导出时收录为 `preflightTrackingZero.attempted` 和 `preflightTrackingZero.ack`。`result.startAck`、`result.raZeroAck`、`result.decZeroAck` 为本次启动和停止回执。`commandIntervalMs` 取启动与首次停止写入之间的单调时间差。`reason=limit` 表示到时，`lease` 表示心跳中断，`unconfirmed` 表示关键回执不全，`recheck_failed` 表示复测缺失或停后计数变化。
+
+导出 `scenario=sidereal_north`。`changes` 按初始与清零后的实际采样间隔计算，含等待开始的时间。`postChanges` 比较清零后两组读数。`estimatedRaArcsecPerSec` 以 `changes[0].deltaArcsec × 1000 / result.commandIntervalMs` 估算，缺少必要样本、回执或正时长时省略。`targetArcsecPerSec` 是目标值。`observation.movement` 与 `observation.stop` 由用户填写。
+
+## v0.6.7 Android Jog 日志
+
+初始版本读取出错时，`jog.firmwareIssue` 给出 `axis`（RA 或 DEC）、`elapsedMs` 及 `kind`（`timeout`、`connection_lost`、`cancelled` 或 `exchange_failed`）。耗时只涵盖该轴本次版本查询。`connection_lost` 对应读取时提前到达流末尾，其余未分类错误保留为 `exchange_failed`。固件不符仍用 `reason=mismatch`。点动按键后的二次查询沿用原有处理。
+
+Jog 在分享的 JSON 中添加 `startedAtUtc`，对应 `armedAt` 毫秒时间的 ISO 8601 UTC 表示。位置、帧时间及现场选择均保留。`/share` 继续由本机 WebView 在用户点击时拦截。Jog 改为分享[带时间戳的附件](ANDROID.md#蓝牙分享验收文件)，未新增网络接口。
+
 ## v0.6.6 Android Jog
 
 沿用下方的单个认证 WebSocket。`action=tracking_zero` 要求本轮 `acceptTrackingZero=true` 及 `clear`、`power`、`exclusive`、`stationary` 全为真，禁止点动授权、非零档位与方向。`arm` 也拒绝跟踪清零授权。代次、序号和新鲜度沿用点动规则。只有用户点击并确认才建立设备连接。

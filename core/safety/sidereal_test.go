@@ -1,0 +1,209 @@
+package safety
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"astrocontroller/core/mount"
+)
+
+type siderealDevice struct {
+	testJogDevice
+	preflight []mount.Axis
+	trials    int
+}
+
+func (d *siderealDevice) TrackingZero(_ context.Context, axis mount.Axis) error {
+	if d.versionCalls != 2 || len(d.positions) != 0 || int(axis) != len(d.preflight) {
+		panic("bad tracking preflight order")
+	}
+	d.preflight = append(d.preflight, axis)
+	if d.fail == "preflight" && axis == mount.DEC {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func (d *siderealDevice) Position(ctx context.Context, axis mount.Axis) (uint32, error) {
+	if len(d.preflight) != 2 || int(axis) != len(d.positions)%2 {
+		panic("bad sample order")
+	}
+	n, err := d.testJogDevice.Position(ctx, axis)
+	if n > 4 && d.fail != "drift" {
+		n -= 2
+	}
+	return n, err
+}
+
+func (d *siderealDevice) SiderealNorth(stop <-chan struct{}, started func()) mount.JogResult {
+	if d.versionCalls != 3 || len(d.positions) != 2 || d.trials != 0 {
+		panic("invalid start")
+	}
+	d.trials++
+	started()
+	<-stop
+	return mount.JogResult{Attempted: true, StartAck: true, RA: true, DEC: d.fail != "lost_ack"}
+}
+
+func siderealConsent(now int64) JogInput {
+	return JogInput{Action: "arm_sidereal", AcceptSidereal: true, Seq: 1, Generation: 1, SentAt: now,
+		Clear: true, Power: true, Stationary: true, Exclusive: true}
+}
+
+func TestSiderealConsent(t *testing.T) {
+	now := time.UnixMilli(1798599403201)
+	for _, change := range []func(*JogInput){
+		func(in *JogInput) { in.AcceptSidereal = false },
+		func(in *JogInput) { in.AcceptMotion = true },
+		func(in *JogInput) { in.AcceptTrackingZero = true },
+		func(in *JogInput) { in.Direction = "ra+" },
+		func(in *JogInput) { in.Rate = 1 },
+		func(in *JogInput) { in.Clear = false },
+		func(in *JogInput) { in.Power = false },
+		func(in *JogInput) { in.Stationary = false },
+		func(in *JogInput) { in.Exclusive = false },
+		func(in *JogInput) { in.SentAt -= 251 },
+		func(in *JogInput) { in.Action = "arm"; in.AcceptMotion = true; in.Rate = 6 },
+		func(in *JogInput) { in.Action = "tracking_zero"; in.AcceptTrackingZero = true },
+	} {
+		s := NewJog(func() time.Time { return now }, nil)
+		in := siderealConsent(now.UnixMilli())
+		change(&in)
+		if s.JogInput(in) == nil || s.JogStatus().Phase != "locked" {
+			t.Fatal(in)
+		}
+	}
+}
+
+func TestSiderealInterlocks(t *testing.T) {
+	for _, tc := range []struct {
+		mode, phase   string
+		trials, reads int
+	}{
+		{"version", "locked", 0, 0},
+		{"preflight", "fault", 0, 0},
+		{"baseline", "locked", 0, 1},
+		{"expired", "locked", 0, 2},
+		{"manual", "locked", 0, 2},
+		{"fresh", "locked", 0, 2},
+		{"released", "locked", 0, 2},
+		{"stop", "done", 1, 6},
+		{"limit", "done", 1, 6},
+		{"lease", "done", 1, 6},
+		{"interrupt", "done", 1, 6},
+		{"repeat", "done", 1, 6},
+		{"close", "fault", 1, 2},
+		{"lost_ack", "fault", 1, 2},
+		{"post", "fault", 1, 3},
+		{"drift", "fault", 1, 6},
+		{"close_during_recheck", "fault", 1, 4},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			var clock atomic.Int64
+			clock.Store(1798599403201)
+			dev := &siderealDevice{testJogDevice: testJogDevice{fail: tc.mode, fresh: make(chan struct{})}}
+			s := NewJog(func() time.Time { return time.UnixMilli(clock.Load()) }, func(context.Context) (mount.JogDevice, error) { return dev, nil })
+			defer s.CloseJog()
+			if err := s.JogInput(siderealConsent(clock.Load())); err != nil {
+				t.Fatal(err)
+			}
+			if tc.reads >= 2 {
+				waitJog(t, s, "ready")
+				if dev.trials != 0 || dev.versionCalls != 2 || len(dev.positions) != 2 {
+					t.Fatal(dev)
+				}
+				driveSidereal(t, s, &clock, dev)
+			}
+			if tc.reads >= 4 {
+				waitJog(t, s, "observing")
+				s.HaltJog("interrupt") // duplicate STOP during post-stop sampling
+				if tc.mode == "close_during_recheck" {
+					s.CloseJog()
+				} else {
+					clock.Add(4999)
+					if s.JogStatus().RemainingMS != 1 {
+						t.Fatal("early recheck")
+					}
+					clock.Add(1)
+				}
+			}
+			waitJog(t, s, tc.phase)
+			st := s.JogStatus()
+			if !st.Sidereal || !dev.closed || dev.trials != tc.trials || dev.moves != 0 || dev.zeros != 0 || len(dev.positions) != tc.reads || st.Motion != "UNKNOWN" {
+				t.Fatalf("%+v %+v", st, dev)
+			}
+			if (tc.mode == "limit" || tc.mode == "lease" || tc.mode == "interrupt") && st.Reason != tc.mode {
+				t.Fatal(st)
+			}
+			if tc.phase == "fault" {
+				in := siderealConsent(clock.Load())
+				in.Generation = st.Generation
+				if s.JogInput(in) == nil {
+					t.Fatal("armed after a fault")
+				}
+			}
+		})
+	}
+}
+
+func driveSidereal(t *testing.T, s *Supervisor, clock *atomic.Int64, dev *siderealDevice) {
+	t.Helper()
+	in := JogInput{Action: "start_sidereal", Generation: s.JogStatus().Generation, Seq: 2, SentAt: clock.Load()}
+	if dev.fail == "expired" || dev.fail == "manual" {
+		if dev.fail == "expired" {
+			in.SentAt = clock.Add(15000)
+		} else {
+			in.Action = "start"
+			in.Direction = "ra+"
+		}
+		if s.JogInput(in) == nil {
+			t.Fatal("invalid start")
+		}
+		return
+	}
+	if err := s.JogInput(in); err != nil {
+		t.Fatal(err)
+	}
+	switch dev.fail {
+	case "fresh":
+		return
+	case "released":
+		select {
+		case <-dev.fresh:
+		case <-time.After(time.Second):
+			t.Fatal("no firmware recheck")
+		}
+		s.HaltJog("interrupt")
+		return
+	}
+	waitJog(t, s, "tracking")
+	switch dev.fail {
+	case "limit":
+		for ms := 100; ms < 29900; ms += 100 {
+			in.Seq++
+			in.SentAt = clock.Add(100)
+			in.Action = "keepalive"
+			if err := s.JogInput(in); err != nil {
+				t.Fatal(ms, err)
+			}
+		}
+		if s.JogStatus().RemainingMS != 100 {
+			t.Fatal(s.JogStatus())
+		}
+		clock.Add(100)
+	case "lease":
+		clock.Add(500)
+	case "interrupt":
+		s.HaltJog("interrupt")
+	case "repeat":
+		if s.JogInput(in) == nil {
+			t.Fatal("accepted replay")
+		}
+	case "close":
+		s.CloseJog()
+	default:
+		s.JogInput(JogInput{Action: "stop"})
+	}
+}

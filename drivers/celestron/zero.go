@@ -26,10 +26,8 @@ func ManualZero(ctx context.Context, c net.Conn, axis byte, record func(string, 
 	return err
 }
 
-// TrackingZero is a separate diagnostic. The RA positive opcode is from
-// packet 369, with zero inferred from the AUX guide-rate documentation.
-// The DEC negative opcode and zero payload are verbatim from packet 372.
-func TrackingZero(ctx context.Context, c net.Conn, axis byte) error {
+// Both fixed zero frames were observed on this CG-5 in the v0.6.7 report.
+func trackingZeroFrame(axis byte) (protocol.Frame, error) {
 	var command byte
 	switch axis {
 	case protocol.RA:
@@ -37,11 +35,19 @@ func TrackingZero(ctx context.Context, c net.Conn, axis byte) error {
 	case protocol.DEC:
 		command = 0x07
 	default:
-		return errors.New("invalid tracking axis")
+		return protocol.Frame{}, errors.New("invalid tracking axis")
 	}
-	_, err := checkExchange(ctx, c, protocol.Frame{
+	return protocol.Frame{
 		From: protocol.App, To: axis, Command: command, Data: []byte{0, 0, 0},
-	}, nil)
+	}, nil
+}
+
+func TrackingZero(ctx context.Context, c net.Conn, axis byte) error {
+	request, err := trackingZeroFrame(axis)
+	if err != nil {
+		return err
+	}
+	_, err = checkExchange(ctx, c, request, nil)
 	return err
 }
 

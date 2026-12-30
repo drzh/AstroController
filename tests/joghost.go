@@ -7,12 +7,15 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"astrocontroller/core/protocol"
+	"astrocontroller/core/tracking"
 	"astrocontroller/server"
 )
 
@@ -25,6 +28,8 @@ func fixture(context.Context) (net.Conn, error) {
 		zeroStep := 0
 		positions := 0
 		axis := byte(0)
+		var trackingStart time.Time
+		var tracked uint32
 		for {
 			f, err := protocol.ReadStrict(r)
 			if err != nil {
@@ -33,14 +38,38 @@ func fixture(context.Context) (net.Conn, error) {
 			req, _ := f.Encode()
 			data := []byte{1}
 			if f.Command == protocol.Version {
+				if os.Args[2] == "lost_version" {
+					return
+				}
+				if os.Args[2] == "timeout_version" {
+					// Block until the client times out and closes the pipe.
+					_, _ = r.ReadByte()
+					return
+				}
 				data = []byte{5, 7}
 			}
 			switch f.Command {
 			case 0x06, 0x07:
+				if f.Command == 0x06 && f.To == protocol.RA && string(f.Data) == "\x00\x3b\xb7" {
+					if zeroStep != 2 || positions != 2 || moving {
+						return
+					}
+					trackingStart = time.Now()
+					moving = true
+					axis = f.To
+					break
+				}
 				if len(f.Data) != 3 || f.Data[0] != 0 || f.Data[1] != 0 || f.Data[2] != 0 {
 					return
 				}
 				zeroStep++
+				if zeroStep == 3 && !trackingStart.IsZero() {
+					counts := math.Round(time.Since(trackingStart).Seconds() * tracking.Sidereal * (1 << 24) / 1296000)
+					tracked = (0xfffffe + uint32(counts)) & 0xffffff
+				}
+				if os.Args[2] == "lost_tracking_stop" && zeroStep == 3 {
+					return
+				}
 				if os.Args[2] == "lost_zero" && zeroStep == 1 {
 					return
 				}
@@ -54,6 +83,10 @@ func fixture(context.Context) (net.Conn, error) {
 					switch os.Args[2] {
 					case "post_failure":
 						return
+					case "timed_sidereal":
+						data = []byte{byte(tracked >> 16), byte(tracked >> 8), byte(tracked)}
+					case "tracking_drift":
+						data = []byte{0, 0, byte(positions)}
 					case "unchanged":
 					default:
 						data = []byte{0, 0, 3}

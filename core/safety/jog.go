@@ -3,6 +3,7 @@ package safety
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 
 	"astrocontroller/core/mount"
@@ -14,6 +15,7 @@ const zeroObservationWindow = 5 * time.Second
 type OpenJog func(context.Context) (mount.JogDevice, error)
 
 type JogInput struct {
+	AcceptSidereal     bool   `json:"acceptSidereal"`
 	AcceptTrackingZero bool   `json:"acceptTrackingZero"`
 	Rate               int    `json:"rate"`
 	Action             string `json:"action"`
@@ -28,7 +30,34 @@ type JogInput struct {
 	AcceptMotion       bool   `json:"acceptMotion"`
 }
 
+// FirmwareIssue identifies a failed initial query. It never implies that
+// the controller received the request or that either axis has stopped.
+type FirmwareIssue struct {
+	Axis      string `json:"axis"`
+	Kind      string `json:"kind"`
+	ElapsedMS int64  `json:"elapsedMs"`
+}
+
+func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareIssue {
+	issue := &FirmwareIssue{Axis: "RA", Kind: "exchange_failed", ElapsedMS: elapsed.Milliseconds()}
+	if axis == mount.DEC {
+		issue.Axis = "DEC"
+	}
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, context.Canceled):
+		issue.Kind = "cancelled"
+	case errors.As(err, &timeout) && timeout.Timeout():
+		issue.Kind = "timeout"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		issue.Kind = "connection_lost"
+	}
+	return issue
+}
+
 type JogState struct {
+	Sidereal        bool                  `json:"siderealNorth,omitempty"`
+	FirmwareIssue   *FirmwareIssue        `json:"firmwareIssue,omitempty"`
 	TrackingZero    bool                  `json:"trackingZero,omitempty"`
 	ZeroAttempted   [2]bool               `json:"trackingZeroAttempted"`
 	ZeroAck         [2]bool               `json:"trackingZeroAck"`
@@ -60,14 +89,14 @@ type jogControl struct {
 }
 
 type jogRun struct {
-	begin, stop, done chan struct{}
-	cancel            context.CancelFunc
-	last              uint64
+	begin, stop, recheck, done chan struct{}
+	cancel                     context.CancelFunc
+	last                       uint64
 }
 
 var ErrJog = errors.New("jog rejected")
 
-// NewJog permits a bounded manual jog or the separate tracking-zero diagnostic.
+// NewJog owns one mutually exclusive manual, zero or sidereal round.
 func NewJog(now Clock, open OpenJog) *Supervisor {
 	return &Supervisor{now: now, jog: &jogControl{open: open, state: JogState{Phase: "locked", Motion: "UNKNOWN", Generation: 1}}}
 }
@@ -76,7 +105,7 @@ func (s *Supervisor) JogStatus() JogState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.jog.state
-	if st.Phase == "observing" || st.Phase == "ready" || st.Phase == "starting" || st.Phase == "held" {
+	if st.Phase == "observing" || st.Phase == "ready" || st.Phase == "starting" || st.Phase == "held" || st.Phase == "tracking" {
 		st.RemainingMS = max(0, s.limit.Sub(s.now()).Milliseconds())
 	}
 	return st
@@ -93,7 +122,10 @@ func (s *Supervisor) haltJogLocked(reason string) {
 		}
 		return
 	}
-	if j.state.Phase == "measuring" && !j.state.TrackingZero {
+	// Repeated STOP events (including a physical B plus its WebView event)
+	// must not interrupt post-stop reads or close the stop channel twice.
+	post := j.state.Phase == "measuring" || j.state.Phase == "observing" || j.state.Phase == "sampling"
+	if post && !j.state.TrackingZero {
 		if reason == "closed" {
 			j.run.cancel()
 		}
@@ -107,7 +139,7 @@ func (s *Supervisor) haltJogLocked(reason string) {
 	j.state.Reason = reason
 	j.state.Generation++
 	close(j.run.stop)
-	j.run.cancel() // Manual stop writes run independently of this context.
+	j.run.cancel() // Stop writes run independently of this context.
 }
 
 func (s *Supervisor) HaltJog(reason string) {
@@ -134,13 +166,13 @@ func (s *Supervisor) expireJogLocked(at time.Time) {
 	case "observing":
 		if !at.Before(s.limit) {
 			s.jog.state.Phase = "sampling"
-			close(s.jog.run.begin)
+			close(s.jog.run.recheck)
 		}
 	case "ready":
 		if !at.Before(s.limit) {
 			s.haltJogLocked("expired")
 		}
-	case "held", "starting":
+	case "held", "starting", "tracking":
 		if !at.Before(s.limit) {
 			s.haltJogLocked("limit")
 		} else if !at.Before(s.deadline) {
@@ -165,36 +197,59 @@ func (s *Supervisor) JogInput(in JogInput) error {
 		return ErrJog
 	}
 	confirmed := in.Clear && in.Exclusive && in.Stationary && in.Power
-	manual := in.Action == "arm" && in.AcceptMotion && !in.AcceptTrackingZero && in.Rate >= 1 && in.Rate <= 9
-	trackingZero := in.Action == "tracking_zero" && in.AcceptTrackingZero && !in.AcceptMotion && in.Rate == 0
-	if (manual || trackingZero) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
+	manual := in.Action == "arm" && in.AcceptMotion && !in.AcceptTrackingZero && !in.AcceptSidereal && in.Rate >= 1 && in.Rate <= 9
+	trackingZero := in.Action == "tracking_zero" && in.AcceptTrackingZero && !in.AcceptMotion && !in.AcceptSidereal && in.Rate == 0
+	sidereal := in.Action == "arm_sidereal" && in.AcceptSidereal && !in.AcceptMotion && !in.AcceptTrackingZero && in.Rate == 0
+	if (manual || trackingZero || sidereal) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &jogRun{begin: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{}), last: in.Seq, cancel: cancel}
-		j.state = JogState{Phase: "checking", TrackingZero: trackingZero, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
+		run := &jogRun{
+			begin: make(chan struct{}), stop: make(chan struct{}), recheck: make(chan struct{}),
+			done: make(chan struct{}), last: in.Seq, cancel: cancel,
+		}
+		j.state = JogState{Phase: "checking", TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
-		go s.jogWorker(ctx, run, trackingZero)
+		go s.jogWorker(ctx, run, trackingZero, sidereal)
 		go s.jogWatch(run)
 		return nil
 	}
-	valid := in.Direction == "ra+" || in.Direction == "ra-" || in.Direction == "dec+" || in.Direction == "dec-"
-	if j.run != nil && !j.state.TrackingZero && !in.AcceptTrackingZero && in.Seq > j.run.last && valid && in.Rate == 0 && !in.AcceptMotion {
+	if j.run != nil && !j.state.TrackingZero && in.Seq > j.run.last && in.Rate == 0 &&
+		!in.AcceptMotion && !in.AcceptTrackingZero && !in.AcceptSidereal {
 		j.run.last = in.Seq
-		if in.Action == "start" && j.state.Phase == "ready" {
-			j.state.Phase = "starting"
-			j.state.Direction = in.Direction
-			j.state.PressedAt = in.SentAt
-			s.limit = now.Add(mount.JogLimit - age)
-			s.deadline = now.Add(Lease - age)
-			close(j.run.begin)
-			return nil
+		if j.state.Sidereal && in.Direction == "" {
+			if in.Action == "start_sidereal" && j.state.Phase == "ready" {
+				s.beginMotionLocked(in, now, age, mount.SiderealStopAfter)
+				return nil
+			}
+			if in.Action == "keepalive" && (j.state.Phase == "starting" || j.state.Phase == "tracking") {
+				s.deadline = now.Add(Lease - age)
+				return nil
+			}
 		}
-		if in.Action == "hold" && (j.state.Phase == "starting" || j.state.Phase == "held") && j.state.Direction == in.Direction {
-			s.deadline = now.Add(Lease - age)
-			return nil
+		valid := in.Direction == "ra+" || in.Direction == "ra-" || in.Direction == "dec+" || in.Direction == "dec-"
+		if !j.state.Sidereal && valid {
+			if in.Action == "start" && j.state.Phase == "ready" {
+				s.beginMotionLocked(in, now, age, mount.JogLimit)
+				return nil
+			}
+			if in.Action == "hold" && (j.state.Phase == "starting" || j.state.Phase == "held") && j.state.Direction == in.Direction {
+				s.deadline = now.Add(Lease - age)
+				return nil
+			}
 		}
 	}
+
 	s.haltJogLocked("invalid")
 	return ErrJog
+}
+
+func (s *Supervisor) beginMotionLocked(in JogInput, now time.Time, age, limit time.Duration) {
+	j := s.jog
+	j.state.Phase = "starting"
+	j.state.Direction = in.Direction
+	j.state.PressedAt = in.SentAt
+	s.limit = now.Add(limit - age)
+	s.deadline = now.Add(Lease - age)
+	close(j.run.begin)
 }
 
 // The Go timer is independent of WebView paint, network reads and JS timers.
@@ -204,8 +259,6 @@ func (s *Supervisor) jogWatch(run *jogRun) {
 	for {
 		select {
 		case <-run.done:
-			return
-		case <-run.stop:
 			return
 		case <-ticker.C:
 			s.mu.Lock()
@@ -217,8 +270,11 @@ func (s *Supervisor) jogWatch(run *jogRun) {
 	}
 }
 
-func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZero bool) {
+func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZero, sidereal bool) {
 	budget := 13 * time.Second
+	if sidereal {
+		budget = 16 * time.Second
+	}
 	if trackingZero {
 		// Dial, two versions, six positions, two replies and the observation interval.
 		budget = 34 * time.Second
@@ -228,12 +284,14 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	var result mount.JogResult
 	var frames []mount.JogFrame
 	reason := "connect_failed"
+	var issue *FirmwareIssue
 	defer func() {
 		run.cancel()
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		j := s.jog
 		j.state.Result = result
+		j.state.FirmwareIssue = issue
 		if frames != nil {
 			j.state.Trace = &frames
 		}
@@ -249,9 +307,15 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 				j.state.Phase = "fault"
 				j.state.Reason = "tracking_zero_unconfirmed"
 			}
+		case sidereal && j.state.ZeroAttempted[mount.RA] && !j.state.ZeroAck[mount.DEC]:
+			j.state.Phase = "fault"
+			j.state.Reason = "tracking_zero_unconfirmed"
 		case result.Attempted && (!result.StartAck || !result.RA || !result.DEC):
 			j.state.Phase = "fault"
 			j.state.Reason = "unconfirmed"
+		case sidereal && result.Attempted && !stableRecheck(j.state):
+			j.state.Phase = "fault"
+			j.state.Reason = "recheck_failed"
 		case result.Attempted:
 			j.state.Phase = "done"
 		default:
@@ -272,8 +336,10 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		if ctx.Err() != nil {
 			return
 		}
+		start := s.now()
 		v, err := dev.Version(ctx, axis)
 		if err != nil {
+			issue = firmwareIssue(axis, s.now().Sub(start), err)
 			reason = "version_failed"
 			return
 		}
@@ -289,17 +355,30 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		reason = s.checkTrackingZero(ctx, run, dev)
 		return
 	}
-	for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
-		if ctx.Err() != nil {
-			return
-		}
-		if err := dev.ManualZero(ctx, axis); err != nil {
-			reason = "zero_failed"
+	if sidereal {
+		if reason = s.sendTrackingZeros(ctx, dev); reason != "" {
 			return
 		}
 		s.mu.Lock()
-		s.jog.state.Preflight[axis] = true
+		if ctx.Err() != nil || s.jog.state.Phase != "zeroing" {
+			s.mu.Unlock()
+			return
+		}
+		s.jog.state.Phase = "checking"
 		s.mu.Unlock()
+	} else {
+		for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
+			if ctx.Err() != nil {
+				return
+			}
+			if err := dev.ManualZero(ctx, axis); err != nil {
+				reason = "zero_failed"
+				return
+			}
+			s.mu.Lock()
+			s.jog.state.Preflight[axis] = true
+			s.mu.Unlock()
+		}
 	}
 	if !s.readPositions(ctx, dev, beforeZero, mount.RA) {
 		reason = "position_failed"
@@ -351,13 +430,21 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		return
 	}
 	reason = "link"
-	result = dev.Jog(axis, dir == "ra+" || dir == "dec+", rate, run.stop, func() {
+	started := func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.jog.state.Phase == "starting" {
 			s.jog.state.Phase = "held"
+			if sidereal {
+				s.jog.state.Phase = "tracking"
+			}
 		}
-	})
+	}
+	if sidereal {
+		result = dev.SiderealNorth(run.stop, started)
+	} else {
+		result = dev.Jog(axis, dir == "ra+" || dir == "dec+", rate, run.stop, started)
+	}
 	if !result.Attempted || !result.StartAck || !result.RA || !result.DEC {
 		return
 	}
@@ -369,14 +456,41 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		s.mu.Unlock()
 		return
 	}
-	s.haltJogLocked("link")
-	post, cancelPost := context.WithTimeout(context.Background(), 6*time.Second)
+	// The independent socket deadline can win the race with the watchdog.
+	limit := mount.JogLimit
+	if sidereal {
+		limit = mount.SiderealStopAfter
+	}
+	if result.CommandIntervalMS >= limit.Milliseconds() {
+		reason = "limit"
+	}
+	s.haltJogLocked(reason)
+	postBudget := 6 * time.Second
+	if sidereal {
+		postBudget = 18 * time.Second // Four 3 s reads and a 5 s wait.
+	}
+	post, cancelPost := context.WithTimeout(context.Background(), postBudget)
 	defer cancelPost()
 	run.cancel = cancelPost
 	s.jog.state.Phase = "measuring"
 	s.jog.state.Result = result
 	s.mu.Unlock()
-	s.readPositions(post, dev, afterZero, axis)
+	if sidereal {
+		s.sampleTrackingStop(post, run, dev)
+	} else {
+		s.readPositions(post, dev, afterZero, axis)
+	}
+}
+
+// A missing or changed post-stop count locks out another motion test.
+// A stable pair is only an encoder observation. Physical state stays UNKNOWN.
+func stableRecheck(st JogState) bool {
+	for i, after := range st.After {
+		if after == nil || st.FollowUp[i] == nil || after.Count != st.FollowUp[i].Count {
+			return false
+		}
+	}
+	return true
 }
 
 type sampleStage string
@@ -420,6 +534,13 @@ func (s *Supervisor) checkTrackingZero(ctx context.Context, run *jogRun, dev mou
 	if !s.readPositions(ctx, dev, beforeZero, mount.RA) {
 		return "position_failed"
 	}
+	if reason := s.sendTrackingZeros(ctx, dev); reason != "" {
+		return reason
+	}
+	return s.sampleTrackingStop(ctx, run, dev)
+}
+
+func (s *Supervisor) sendTrackingZeros(ctx context.Context, dev mount.JogDevice) string {
 	for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
 		s.mu.Lock()
 		if ctx.Err() != nil {
@@ -436,6 +557,10 @@ func (s *Supervisor) checkTrackingZero(ctx context.Context, run *jogRun, dev mou
 		s.jog.state.ZeroAck[axis] = true
 		s.mu.Unlock()
 	}
+	return ""
+}
+
+func (s *Supervisor) sampleTrackingStop(ctx context.Context, run *jogRun, dev mount.JogDevice) string {
 	s.mu.Lock()
 	if ctx.Err() != nil {
 		s.mu.Unlock()
@@ -458,7 +583,7 @@ func (s *Supervisor) checkTrackingZero(ctx context.Context, run *jogRun, dev mou
 	select {
 	case <-ctx.Done():
 		return "cancelled"
-	case <-run.begin:
+	case <-run.recheck:
 	}
 	if !s.readPositions(ctx, dev, followUp, mount.RA) {
 		return "position_failed"

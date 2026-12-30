@@ -2,11 +2,39 @@ import {screenOption} from '/screen.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ sidereal:['恒星短测','Sidereal'],north:['北半球 · 恒星跟踪','Sidereal · North'],
+ liveTrack:['实机 · 跟踪','LIVE TEST'],trackLimit:['最长 30 秒','30 s max'],
+ trackTitle:['北半球恒星跟踪 · 实机短测','Northern sidereal test · live mount'],
+ trackSequence:['先核对固件、双轴跟踪零速和位置。预检通过后 15 秒内点开始或按 A。','Check versions, both tracking zeros and positions. Tap Start or press A within 15 s of readiness.'],
+ trackRisk:['跟踪中可按 B 停止。断线后可能持续运动，异常立即物理断电。','B requests stop. Tracking may persist on link loss. Cut power immediately if unsafe.'],
+ trackConsent:['我已逐项核实以上条件，授权一次最长 30 秒的 RA 恒星跟踪。','I confirm all items and authorize one RA sidereal test of up to 30 seconds.'],
+ trackArm:['准备短测','Prepare test'],trackCheck:['确认并预检','Confirm & check'],
+ targetRate:['目标速率','Target rate'],startTrack:['开始跟踪 · A','Start tracking · A'],
+ stopTrack:['停止跟踪 · B','STOP · B'],trackingNow:['启动已回执','Start acknowledged'],
+ trackReady:['等待开始','Ready to start'],trackStarting:['复核与启动','Verifying start'],
+ trackIdle:['本轮只启动 RA 正向跟踪。预检通过后需手动开始。','RA positive only. Start manually after preflight.'],
+ trackGo:['点开始或按 A 启动一次。点停止或按 B 可取消。','Tap Start or press A once. STOP or B cancels.'],
+ trackWatch:['请观察两轴。按 B 或点停止，倒计时结束自动请求清零。','Watch both axes. STOP, B or the timer requests both zeros.'],
+ trackStopped:['两轴跟踪零速已回执。请核实停转，等待复测。','Zero replies received. Verify stop and wait for the recheck.'],
+ trackDone:['复测完成','Recheck complete'],trackReview:['请核对方向和停转，填写现场观察并导出日志。','Check direction and stop, record observations and export.'],
+ trackFault:['测试锁定','Test locked'],recheck_failed:['复测缺失或计数变化。核实停转，异常立即断电。','Missing or changed readings. Check stop. Cut power if unsafe.'],
+ trackUnconfirmed:['回执不全。立即核实停转，必要时物理断电。','Missing replies. Verify stop now. Cut power if needed.'],
+ trackVersion:['固件复核失败，跟踪未启动。','MC recheck failed. Tracking did not start.'],
+ trackBaseline:['初始位置读取失败，跟踪未启动。','Baseline failed. Tracking did not start.'],
+ trackMismatch:['固件不匹配，跟踪未启动。','MC mismatch. Tracking did not start.'],
+ trackLink:['连接异常，立即检查设备。','Link error. Check the mount immediately.'],
+ runDelta:['启动至清零 Δ','Run Δ'],afterDelta:['停后复测 Δ','Recheck Δ'],stopDrift:['停后 Δ','Post Δ'],
+ estimate:['RA 估算速率','RA estimate'],trackBefore:['启动前','Before'],trackAfter:['停止后','After stop'],
+ trackEncoder:['RA 编码器','RA encoder'],trackNote:['速率按 RA 计数差和指令时长估算。请独立记录实际运动与停转。','RA estimate uses count change and command duration. Record physical motion and stop separately.'],
+ firmware:['固件查询','MC query'],timeout:['超时','Timeout'],connection_lost:['连接中断','Connection lost'],
+ exchange_failed:['通信失败','Exchange failed'],noTrackingZero:['未发送跟踪零速。','No tracking zeros sent.'],
+ noJog:['未点动。','No jog.'],zeroMismatch:['固件不匹配，未发送跟踪零速。','Firmware mismatch. No tracking zeros sent.'],
+ zeroPositionFailed:['初始位置读取失败，未发送跟踪零速。','Baseline failed. No tracking zeros sent.'],
  tracking:['跟踪清零','Tracking zero'],returnJog:['返回点动','Back to jog'],
  liveZero:['实机 · 清零','LIVE ZERO'],prepareZero:['准备清零','Check zeros'],
  zeroTitle:['实机 · 双轴跟踪清零','Clear both tracking rates'],
  zeroSequence:['先读双轴固件和位置，再依次发送 RA、DEC 跟踪零速。回执齐全后读两次位置。','Check versions and positions, then clear RA and DEC tracking rates in order. Sample twice after both replies.'],
- zeroRisk:['RA 清零帧由协议推导。回执无法证明停转，异常时立即物理断电。','RA zero is inferred from protocol documentation. Verify the physical stop. Cut power if unsafe.'],
+ zeroRisk:['请现场核实两轴静止。异常时立即物理断电。','Verify that both axes are stationary. Cut power immediately if unsafe.'],
  zeroConsent:['我已逐项核实以上条件，允许一次双轴跟踪清零和位置测量。','I confirm all items and allow one tracking zero per axis and position readings.'],
  sendZeros:['发送双轴跟踪零速','Send both tracking zeros'],abortZero:['取消检查 · B','CANCEL · B'],
  zeroIdle:['先核实两轴静止、跟踪关闭。每轴只发一次跟踪零速。','Verify both axes are stationary and tracking is off. One zero per axis.'],
@@ -77,14 +105,14 @@ if(key)history.replaceState(null,'',location.pathname)
 let lang='zh',theme='night',token,socket,version,seq=0,online=false
 let state={phase:'locked',versions:[],preflight:[],result:{}}
 const t=id=>strings[id][lang==='zh'?0:1]
-let selectedRate=6,zeroMode=false
+let selectedRate=6,zeroMode=false,siderealMode=false
 const rateButtons=[]
 for(let rate=1;rate<=9;rate++){
  const button=document.createElement('button')
  button.textContent=String(rate)
  button.disabled=true
  button.onclick=()=>{
-  if(zeroMode || !usable() || waiting || engaged() || $('verify').open)return
+  if(zeroMode || siderealMode || !usable() || waiting || engaged() || $('verify').open)return
   selectedRate=rate
   paint()
  }
@@ -94,7 +122,7 @@ for(let rate=1;rate<=9;rate++){
 const arrows=[...document.querySelectorAll('[data-dir]')]
 let active=null,physical=0,neutral=false,waiting=false,pulse
 const display=screenOption(api,!!key)
-const engaged=()=>['checking','ready','starting','held','stopping','measuring','zeroing','observing','sampling'].includes(state.phase)
+const engaged=()=>['checking','ready','starting','held','tracking','stopping','measuring','zeroing','observing','sampling'].includes(state.phase)
 const usable=()=>online && !document.hidden && socket.readyState===1
 async function api(path,body){
  const r=await fetch('/api/v1/'+path,{
@@ -137,10 +165,24 @@ function setLabel(selector,name){
  el.textContent=t(name)
 }
 function configureMode(){
- $('mode').textContent=t(zeroMode?'liveZero':'real')
+ $('mode').textContent=t(siderealMode?'liveTrack':zeroMode?'liveZero':'real')
+ $('siderealMode').hidden=zeroMode
+ $('siderealMode').textContent=t(siderealMode?'returnJog':'sidereal')
+ $('switchMode').hidden=siderealMode
+ $('siderealPanel').hidden=!siderealMode
  $('switchMode').textContent=t(zeroMode?'returnJog':'tracking')
- $('manual').hidden=zeroMode
+ $('manual').hidden=zeroMode || siderealMode
  $('zeroPanel').hidden=!zeroMode
+ if(siderealMode){
+  setLabel('#arm','trackArm')
+  setLabel('#stop','stopTrack')
+  setLabel('#title','trackTitle')
+  setLabel('#verify p','trackSequence')
+  setLabel('#conditions li:last-child','trackRisk')
+  setLabel('#verify label span','trackConsent')
+  setLabel('#confirm','trackCheck')
+  return
+ }
  setLabel('#arm',zeroMode?'prepareZero':'arm')
  setLabel('#stop',zeroMode?'abortZero':'stop')
  setLabel('#title',zeroMode?'zeroTitle':'review')
@@ -148,6 +190,11 @@ function configureMode(){
  setLabel('#conditions li:last-child',zeroMode?'zeroRisk':'risk')
  setLabel('#verify label span',zeroMode?'zeroConsent':'acceptMotion')
  setLabel('#confirm',zeroMode?'sendZeros':'confirm')
+}
+function firmwareNote(){
+ const issue=state.firmwareIssue
+ if(!issue || state.reason!=='version_failed')return ''
+ return [issue.axis,t('firmware'),t(issue.kind),issue.elapsedMs+' ms',t(zeroMode||siderealMode?'noTrackingZero':'noJog')].join(' · ')
 }
 function zeroStatus(phase){
  switch(phase){
@@ -162,10 +209,12 @@ function zeroStatus(phase){
   return ['zeroDone',state.encoder==='changed'?'zeroChanged':'zeroReview']
  default:
   if(!state.trackingZero || !state.reason)return ['locked','zeroIdle']
+  if(state.reason==='mismatch')return ['locked','zeroMismatch']
+  if(state.reason==='position_failed')return ['locked','zeroPositionFailed']
   return ['locked',strings[state.reason]?state.reason:'cancelled']
  }
 }
-const sameMode=()=>Boolean(state.trackingZero)===zeroMode
+const sameMode=()=>Boolean(state.trackingZero)===zeroMode && Boolean(state.siderealNorth)===siderealMode
 function paintZero(phase){
  const [label,note]=zeroStatus(phase)
  $('phase').textContent=t(label)
@@ -182,6 +231,50 @@ function paintZero(phase){
  }
  fillTable('zeroCounts',rows)
 }
+function siderealStatus(phase){
+ switch(phase){
+ case 'offline':return ['offline','disconnected']
+ case 'checking':case 'zeroing':return [phase,'checkingInfo']
+ case 'ready':return ['trackReady','trackGo']
+ case 'starting':return ['trackStarting','checkingInfo']
+ case 'tracking':return ['trackingNow','trackWatch']
+ case 'stopping':return ['stopping','ending']
+ case 'measuring':case 'observing':case 'sampling':return [phase,'trackStopped']
+ case 'fault':return ['trackFault',state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
+ case 'done':return ['trackDone',state.reason==='lease'?'lease':'trackReview']
+ default:{
+  if(!sameMode() || !state.reason)return ['locked','trackIdle']
+  const failure={version_failed:'trackVersion',mismatch:'trackMismatch',position_failed:'trackBaseline',link:'trackLink'}
+  return ['locked',failure[state.reason] || (strings[state.reason]?state.reason:'cancelled')]
+ }
+ }
+}
+function paintSidereal(phase){
+ const [label,note]=siderealStatus(phase)
+ $('phase').textContent=t(label)
+ $('note').textContent=t(note)
+ $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
+ const current=sameMode()?state:null
+ for(const [i,id] of ['ra','dec'].entries()){
+  const version=current?.versions[i]
+  const result=current?.result
+  let ack=''
+  if(result?.attempted)ack=t(result[id+'ZeroAck']?'ack':'lost')
+  else if(current?.trackingZeroAttempted[i])ack=t(current.trackingZeroAck[i]?'pre':'lost')
+  $(id).textContent=[version||'—',ack].filter(Boolean).join(' · ')
+ }
+ function pair(changes){
+  return ['RA','DEC'].map((axis,i)=>{
+   const delta=changes?.[i]?.deltaCounts
+   return axis+' '+(delta==null?'—':signed(delta))
+  }).join(' · ')
+ }
+ $('runCounts').textContent=pair(current?.changes)
+ $('driftCounts').textContent=pair(current?.postChanges)
+ const estimate=current?.estimatedRaArcsecPerSec
+ $('estimate').textContent=estimate==null?'—':estimate.toFixed(3)+'″/s'
+}
+
 function paintManual(phase,busy){
  $('phase').textContent=t(phase)+(sameMode() && state.direction?' · '+state.direction.toUpperCase():'')
  $('note').textContent=t(sameMode()?info():'idle')
@@ -208,28 +301,34 @@ function paint(){
  document.body.dataset.phase=phase
  const ms=state.remainingMs
  $('timer').textContent=ms>0?(ms/1000).toFixed(1)+' s':''
- const windowMs=phase==='ready'?15000:phase==='observing'?5000:10000
+ const windowMs=phase==='ready'?15000:phase==='observing'?5000:siderealMode?30000:10000
  $('bar').style.width=(ms>0?Math.min(100,100*ms/windowMs):0)+'%'
  const busy=waiting || engaged()
  $('arm').disabled=!online || busy || state.phase==='fault' || observedProblem()
- $('switchMode').disabled=$('arm').disabled
+ $('siderealMode').disabled=$('switchMode').disabled=$('arm').disabled
  $('report').disabled=busy
  $('theme').disabled=$('lang').disabled=!online || busy
- if(zeroMode)paintZero(phase)
+ if(siderealMode)paintSidereal(phase)
+ else if(zeroMode)paintZero(phase)
  else paintManual(phase,busy)
+ if(phase==='locked' && sameMode() && firmwareNote())$('note').textContent=firmwareNote()
  for(const b of arrows){
   const down=active?.direction===b.dataset.dir
-  b.disabled=zeroMode || !online || (!down && (phase!=='ready' || !!active || waiting || !neutral))
+  b.disabled=zeroMode || siderealMode || !online || (!down && (phase!=='ready' || !!active || waiting || !neutral))
   b.classList.toggle('down',down)
  }
 }
-$('switchMode').onclick=()=>{
+function changeMode(zero,sidereal){
  if(!usable() || $('switchMode').disabled || physical || $('verify').open || $('details').open)return
- zeroMode=!zeroMode
+ zeroMode=zero
+ siderealMode=sidereal
  clearHold()
  configureMode()
  paint()
 }
+
+$('switchMode').onclick=()=>changeMode(!zeroMode,false)
+$('siderealMode').onclick=()=>changeMode(false,!siderealMode)
 
 function translate(){
  document.documentElement.lang=lang
@@ -253,6 +352,7 @@ function send(action,extra={},at=Date.now()){
 }
 function clearHold(){
  clearInterval(pulse)
+ pulse=null
  active=null
  neutral=false
 }
@@ -266,8 +366,21 @@ function halt(action='stop'){
  }
  paint()
 }
+function startSidereal(at){
+ if(!siderealMode || !usable() || !document.hasFocus() || state.phase!=='ready' || waiting || pulse!=null)return
+ send('start_sidereal',{},at)
+ pulse=setInterval(()=>{
+  if(!usable() || !document.hasFocus() || socket.bufferedAmount>1024){halt();return}
+  send('keepalive')
+ },90)
+ paint()
+}
+$('startTrack').onclick=e=>{
+ if(e.isTrusted && !physical)startSidereal(Date.now())
+}
+
 function begin(direction,source,at=Date.now()){
- if(zeroMode || !usable() || !neutral || waiting || active || state.phase!=='ready')return
+ if(zeroMode || siderealMode || !usable() || !neutral || waiting || active || state.phase!=='ready')return
  active={direction,source}
  send('start',{direction},at)
  paint()
@@ -312,6 +425,11 @@ window.astroInput=(bits,axes,at)=>{
  if($('verify').open)$('confirm').disabled=!confirmed() || !!physical
  if(bits==null || bits&2){halt();return}
  if(!online || zeroMode)return
+ if(siderealMode){
+  if(bits===1 && prior===0 && Date.now()-at<=200 && at<=Date.now())startSidereal(at)
+  if(state.phase==='ready')paint()
+  return
+ }
  if(active && active.source!=='pad'){if(bits)halt();return}
  if(Date.now()-at>200 || at>Date.now()){if(active)halt();return}
  const dirs=(bits>>12)&15
@@ -329,7 +447,7 @@ window.astroInput=(bits,axes,at)=>{
 }
 $('arm').onclick=()=>{
  $('acceptMotion').checked=false
- $('roundRate').textContent=zeroMode?t('followTime'):t('rate')+' '+selectedRate+' · '+t('limit')
+ $('roundRate').textContent=siderealMode?t('trackLimit'):zeroMode?t('followTime'):t('rate')+' '+selectedRate+' · '+t('limit')
  $('confirm').disabled=true
  $('verify').showModal()
 }
@@ -344,7 +462,8 @@ $('confirm').onclick=e=>{
  $('movement').value=$('stopped').value='unknown'
  waiting=true
  const conditions={clear:accepted,power:accepted,exclusive:accepted,stationary:accepted}
- if(zeroMode)send('tracking_zero',{...conditions,acceptTrackingZero:accepted})
+ if(siderealMode)send('arm_sidereal',{...conditions,acceptSidereal:accepted})
+ else if(zeroMode)send('tracking_zero',{...conditions,acceptTrackingZero:accepted})
  else send('arm',{...conditions,rate:selectedRate,acceptMotion:accepted})
  paint()
 }
@@ -360,13 +479,23 @@ function updateReport(){
  const label=zeroMode?stop:movement
  $('mechanical').textContent=t(label==='unknown'?'unrecorded':label)
  const warning=observedProblem() || state.phase==='fault'
- $('reportNote').textContent=t(warning?'warning':zeroMode?'zeroCaution':'reportHint')
- const log={source:'skyportal',scenario:zeroMode?'tracking_zero':'jog_once',appVersion:version,...state}
+ $('reportNote').textContent=t(warning?'warning':siderealMode?'trackNote':zeroMode?'zeroCaution':'reportHint')
+ const start=new Date(state.armedAt)
+ const scenario=siderealMode?'sidereal_north':zeroMode?'tracking_zero':'jog_once'
+ const log={source:'skyportal',scenario,appVersion:version,startedAtUtc:start.toISOString(),...state}
+ $('share').textContent=t('share')+' · '+start.toLocaleString()
  if(zeroMode){
   delete log.rate
   delete log.preflight
   delete log.result
   log.observation={stillness:stop}
+ }else if(siderealMode){
+  delete log.rate
+  delete log.preflight
+  log.preflightTrackingZero={attempted:log.trackingZeroAttempted,ack:log.trackingZeroAck}
+  delete log.trackingZeroAttempted
+  delete log.trackingZeroAck
+  log.observation={movement,stop}
  }else{
   delete log.trackingZeroAttempted
   delete log.trackingZeroAck
@@ -379,29 +508,35 @@ function updateReport(){
 }
 $('movement').onchange=$('stopped').onchange=updateReport
 function reportSummary(){
- const title=[t('report'),zeroMode?t('tracking'):t('rate')+' '+state.rate]
+ const title=[t('report'),siderealMode?t('sidereal'):zeroMode?t('tracking'):t('rate')+' '+state.rate]
  if(state.direction)title.push(state.direction.toUpperCase())
  if(state.result.attempted)title.push(state.result.commandIntervalMs+' ms')
  $('reportTitle').textContent=title.join(' · ')
  setLabel('#evidence div:nth-child(2) span',zeroMode?'trackingAck':'replies')
- setLabel('#evidence div:nth-child(3) span',zeroMode?'postEncoder':'encoder')
+ setLabel('#evidence div:nth-child(3) span',zeroMode?'postEncoder':siderealMode?'trackEncoder':'encoder')
  setLabel('#evidence div:nth-child(4) span',zeroMode?'stillness':'mechanical')
  $('communication').textContent=t(state.communication==='both_replied'?'both_replied':'incomplete')
  $('replies').textContent=t(state.acknowledgements==='unconfirmed'?'incomplete':state.acknowledgements)
  $('encoder').textContent=t(state.encoder==='unknown'?'incomplete':state.encoder)
- $('fromLabel').textContent=t(zeroMode?'beforeZero':'from')
- $('laterLabel').hidden=!zeroMode
+ $('fromLabel').textContent=t(siderealMode?'trackBefore':zeroMode?'beforeZero':'from')
+ setLabel('#toLabel',siderealMode?'trackAfter':'to')
+ $('laterLabel').hidden=!zeroMode && !siderealMode
+ $('driftLabel').hidden=!siderealMode
  $('deltaLabel').textContent=t(zeroMode?'postDelta':'delta')
  const rows=['RA','DEC'].map((axis,i)=>{
   const delta=(zeroMode?state.postChanges:state.changes)[i]?.deltaCounts
   const cells=[axis,state.before[i]?.count,state.after[i]?.count]
-  if(zeroMode)cells.push(state.followUp[i]?.count)
+  if(zeroMode || siderealMode)cells.push(state.followUp[i]?.count)
   cells.push(delta!=null?signed(delta):null)
+  if(siderealMode){
+   const drift=state.postChanges[i]?.deltaCounts
+   cells.push(drift!=null?signed(drift):null)
+  }
   return cells
  })
  fillTable('samples',rows)
  $('motionField').hidden=zeroMode
- $('stopLabel').textContent=t(zeroMode?'stillness':'stopped')
+ $('stopLabel').textContent=t(siderealMode?'trackAfter':zeroMode?'stillness':'stopped')
  $('stopChoice').value=zeroMode?'stationarySeen':'observed_stop'
  $('stopChoice').textContent=t(zeroMode?'stationarySeen':'observed_stop')
  $('movement').disabled=$('stopped').disabled=zeroMode?!state.trackingZeroAttempted[0]:!state.result.attempted
@@ -436,6 +571,15 @@ $('report').onclick=()=>{
  updateReport()
  try{
   reportSummary()
+  if(siderealMode && state.result.attempted){
+   const estimate=state.estimatedRaArcsecPerSec
+   const text=estimate==null?'—':estimate.toFixed(3)+'″/s'
+   $('reportMessage').textContent=t('estimate')+'  '+text+' · '+t('targetRate')+'  +15.041″/s'
+   $('reportMessage').hidden=false
+  }else if(firmwareNote()){
+   $('reportMessage').textContent=firmwareNote()
+   $('reportMessage').hidden=false
+  }
   showSummary(true)
  }catch{
   $('reportMessage').textContent=t('rawOnly')
@@ -483,7 +627,7 @@ async function init(){
   }
   const next=data.jog
   if(next.phase==='ready' && state.phase!=='ready')neutral=!physical
-  if(!['ready','starting','held'].includes(next.phase))clearHold()
+  if(!['ready','starting','held','tracking'].includes(next.phase))clearHold()
   if(next.generation!==state.generation || next.phase==='locked' || next.phase==='fault' || next.phase==='done')waiting=false
   state=next
   translate()
