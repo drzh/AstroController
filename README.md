@@ -1,12 +1,12 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.6.5
+# AstroController v0.6.6
 
-**Android Jog is the only APK needed for this release.** Install the same-signed update over Jog v0.6.4. Use only the verified CG-5, custom AUX adapter and SkyPortal setup. Wireless loss can leave a motor running. Stay next to the power switch. The UI starts in Chinese. Tap **EN** for English.
+**Android Jog is the only APK needed for this release.** Install the same-signed update over Jog v0.6.5. Use only the verified CG-5, custom AUX adapter and SkyPortal setup. Wireless loss can leave a motor running. Stay next to the power switch. The UI starts in Chinese. Tap **EN** for English.
 
 | App | Build or startup | Purpose |
 |---|---|---|
-| Jog | `dist/AstroController-jog-debug.apk` | Single-axis rates 1–9, both positions, stops and test logs |
+| Jog | `dist/AstroController-jog-debug.apk` | Single-axis jogs at rates 1–9, tracking-zero checks, positions and logs |
 | Inspect | `--real` or Android Inspect | Offline diagnostics on desktop. Existing Android installs allow manually confirmed reads |
 | Zero Check | Android Zero Check | Standalone manual zero test for both axes |
 | Demo | `--demo` or Android Demo | Simulated gamepad, tracking and calibration |
@@ -21,11 +21,19 @@ For field testing see [Android setup](docs/ANDROID.md). To use the desktop app, 
 .\dist\AstroController.exe --real
 ```
 
+## Tracking zero and report access
+
+The user confirmed all four manual directions on the CG-5 with Jog v0.6.5. Version 0.6.6 adds a separately confirmed zero-rate check. It issues only zero tracking rates. To check the log interface offline, open **Results & log** before a test. An empty report should appear. If the table fails to render on an older WebView, the raw JSON still opens for sharing.
+
+1. Remove the tube and counterweights, check axis and cable clearance, stay at the power switch and verify the mount is stationary with tracking off. Close other controllers and verify your SkyPortal hotspot.
+2. Tap **Tracking zero → Check zeros**. Review the [checklist](docs/jog-tracking-confirm.png) and confirm once. The app checks both MCs for 5.07, reads both positions, then sends one zero each to RA and DEC. The RA frame is inferred from protocol documentation. The DEC frame matches the official app capture.
+3. After both replies, Jog reads the axes again and waits five seconds before sampling once more. Compare the two [post-zero readings](docs/jog-tracking-zero.png), enter your observation in [Results & log](docs/jog-tracking-report.png) and share the JSON. B cancels remaining steps. **Cut power immediately if movement is unexpected or uncertain.** A zero difference records only the net change during that interval. [Test criteria](docs/ACCEPTANCE.md#v066-跟踪清零与日志) · [Wire evidence](docs/PROTOCOL.md#v066-跟踪清零)
+
 ## Real manual control on Android
 
-1. Check the version beside the logo in [Jog v0.6.5](docs/jog-locked.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check the version beside the logo in [Jog v0.6.6](docs/jog-locked.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
-3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Tracking control is disabled.
+3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).
 5. Jog reads both final positions after the zero replies. Open [Results & log](docs/jog-report.png), check communication, acknowledgments and encoder counts, record physical movement and stopping by sight, then share the JSON. [Acceptance](docs/ACCEPTANCE.md#v065-jog-验收) · [Protocol evidence](docs/PROTOCOL.md#v065-档位与位置) · [Safety limits](docs/SAFETY.md)
 
