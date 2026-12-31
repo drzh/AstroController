@@ -6,6 +6,7 @@ import (
 	"syscall"
 	"time"
 
+	"astrocontroller/core/transport"
 	"astrocontroller/server"
 )
 
@@ -33,15 +34,18 @@ func startSkyPortal(dir, mode string, wifi SkyPortalWiFi, display Display) (stri
 	if wifi == nil {
 		return "", server.ErrWiFi
 	}
-	return start(dir, mode, func(ctx context.Context) (net.Conn, error) {
-		d := net.Dialer{Timeout: 2500 * time.Millisecond, Control: func(_, _ string, c syscall.RawConn) error {
-			bound := false
-			err := c.Control(func(fd uintptr) { bound = wifi.Bind(int64(fd)) })
-			if err != nil || !bound {
-				return server.ErrWiFi
-			}
-			return nil
-		}}
-		return d.DialContext(ctx, "tcp4", "1.2.3.4:2000")
-	}, display)
+	dial := func(limit time.Duration) transport.Open {
+		return func(ctx context.Context) (net.Conn, error) {
+			d := net.Dialer{Timeout: limit, Control: func(_, _ string, c syscall.RawConn) error {
+				bound := false
+				err := c.Control(func(fd uintptr) { bound = wifi.Bind(int64(fd)) })
+				if err != nil || !bound {
+					return server.ErrWiFi
+				}
+				return nil
+			}}
+			return d.DialContext(ctx, "tcp4", "1.2.3.4:2000")
+		}
+	}
+	return start(dir, mode, dial(2500*time.Millisecond), dial(3*time.Second), display)
 }

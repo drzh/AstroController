@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"astrocontroller/core/protocol"
@@ -27,7 +28,10 @@ func parameter(key string) float64 {
 	return value
 }
 
+var connections atomic.Int32
+
 func fixture(context.Context) (net.Conn, error) {
+	serial := connections.Add(1)
 	c, p := net.Pipe()
 	go func() {
 		defer p.Close()
@@ -51,6 +55,19 @@ func fixture(context.Context) (net.Conn, error) {
 				return
 			}
 			req, _ := f.Encode()
+			if os.Args[2] == "diagnostic_recover" && f.Command != protocol.Position {
+				panic("diagnostic sent a non-position frame")
+			}
+			if os.Args[2] == "diagnostic_recover" && serial == 1 {
+				// Keep an unfinished position frame on the old stream and try a
+				// late reply plus duplicate ACK after the client has timed out.
+				p.Write(append(req, []byte{0x3b, 0x06, 0x10}...))
+				time.Sleep(1100 * time.Millisecond)
+				if _, err := p.Write([]byte{0x20, 1, 0xff, 0xff, 0xfe, 0xcd, 0x3b, 4, 0x10, 0x20, 6, 1, 0xc5}); err == nil {
+					panic("old socket was reused")
+				}
+				return
+			}
 			data := []byte{1}
 			if f.Command == protocol.Version {
 				if os.Args[2] == "lost_version" {
@@ -135,6 +152,12 @@ func fixture(context.Context) (net.Conn, error) {
 			if f.Command == protocol.Position && moving && zeroStep == 2 {
 				time.Sleep(time.Duration(parameter("RTT_MS")) * time.Millisecond)
 			}
+			if os.Args[2] == "diagnostic_recover" {
+				if _, err := p.Write(reply[:3]); err != nil {
+					return
+				}
+				reply = reply[3:]
+			}
 			if _, err := p.Write(reply); err != nil {
 				return
 			}
@@ -154,7 +177,14 @@ func main() {
 		panic(err)
 	}
 	defer app.Shutdown()
-	go http.Serve(l, app)
+	if os.Args[2] == "desktop_jog" {
+		app.EnableDesktopJog()
+	}
+	if os.Args[2] == "desktop_jog" {
+		go http.Serve(l, app.LocalSessionHandler("test"))
+	} else {
+		go http.Serve(l, app)
+	}
 	fmt.Println("http://" + l.Addr().String() + "/#test")
 	bufio.NewScanner(os.Stdin).Scan()
 }

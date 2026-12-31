@@ -21,6 +21,11 @@ type PositionProbe interface {
 	ProbePosition(context.Context, Axis, time.Duration) ProbeRow
 }
 
+type DiagnosticProbe interface {
+	PositionProbe
+	Close()
+}
+
 type ProbeRow struct {
 	Axis       string    `json:"axis"`
 	Tx         string    `json:"tx"`

@@ -2,7 +2,7 @@
 // In a standalone browser each visible page owns a screen wake lock.
 export function screenOption(api,native){
  const button=document.getElementById('keepScreenOn')
- const supported=native || !!navigator.wakeLock
+ let supported=native || !!navigator.wakeLock
  let ready=false,enabled=false,saving=false,error='',lock=null,revision=0,visible=!document.hidden
  const text={
   label:['屏幕常亮','Keep screen on'], short:['常亮','Keep on'],
@@ -67,6 +67,7 @@ export function screenOption(api,native){
  }
  return {
   paint,
+  setNative(value){native=value;supported=native || !!navigator.wakeLock},
   load(value){ready=true;enabled=value===true;error='';paint();sync()},
   disconnect(){ready=false;paint()}
  }

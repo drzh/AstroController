@@ -93,11 +93,12 @@ type JogState struct {
 }
 
 type jogControl struct {
-	setInterlock func(bool) error
-	state        JogState
-	open         OpenJog
-	run          *jogRun
-	closed       bool
+	setInterlock    func(bool) error
+	state           JogState
+	open            OpenJog
+	openDiagnostics OpenDiagnostics
+	run             *jogRun
+	closed          bool
 }
 
 type jogRun struct {

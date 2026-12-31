@@ -3,6 +3,7 @@ package org.astrocontroller.demo
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,9 +20,31 @@ internal class JogReports(cache: File) {
     fun save(log: String, scenario: String, armedAt: Long, zone: ZoneId = ZoneId.systemDefault(), csv: Boolean = false): File {
         val diag = scenario == "communication_diagnostics"
         require(!csv || diag)
-        val extension = if (csv) "csv" else if (diag) "json" else "txt"
         require(diag || scenario in setOf("tracking_zero", "jog_once", "sidereal_north", "tracking_lab"))
         require(armedAt > 0 && log.isNotBlank() && log.length <= (if (diag) 1048576 else if (scenario == "tracking_lab" || scenario == "sidereal_north") 524288 else 16384))
+        val extension = if (csv) "csv" else if (diag) "json" else "txt"
+        return saveFile(scenario, armedAt, zone, extension) { it.writeText(log, Charsets.UTF_8) }
+    }
+
+    fun saveDiagnostic(input: InputStream, armedAt: Long, csv: Boolean, zone: ZoneId = ZoneId.systemDefault()): File {
+        require(armedAt > 0)
+        return saveFile("communication_diagnostics", armedAt, zone, if (csv) "csv" else "json") { file ->
+            file.outputStream().buffered().use { output ->
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val size = input.read(buffer)
+                    if (size < 0) break
+                    total += size
+                    if (total > 64L * 1024 * 1024) throw IOException("Diagnostic export too large")
+                    output.write(buffer, 0, size)
+                }
+                if (total == 0L) throw IOException("Empty diagnostic export")
+            }
+        }
+    }
+
+    private fun saveFile(scenario: String, armedAt: Long, zone: ZoneId, extension: String, write: (File) -> Unit): File {
         val timestamp = format.format(Instant.ofEpochMilli(armedAt).atZone(zone))
         val stem = "AstroController_${timestamp}_$scenario"
         require(valid("$stem.$extension"))
@@ -34,7 +57,7 @@ internal class JogReports(cache: File) {
         var copy = 1
         while (!file.createNewFile()) file = File(directory, "${stem}_${++copy}.$extension")
         try {
-            file.writeText(log, Charsets.UTF_8)
+            write(file)
         } catch (e: IOException) {
             file.delete()
             throw e

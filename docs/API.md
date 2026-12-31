@@ -191,3 +191,7 @@ sidereal_north 新增 [transactions 与 stopAttempts](AUX_TRANSACTION_MODEL.md)�
 诊断可传 timeoutMs，选项为 800、1500、3000、5000，省略时用 3000。导出附加 schemaVersion 2、完整回复率、晚到与无回复计数、RTT 汇总和缓冲残片。保留原字段，老报告的 timeout 用历史的 400 ms 口径解析。[通信诊断字段和区间](COMMUNICATION_DIAGNOSTICS.md)
 
 trackingStats 另返回 highRttRatio、validSampleCount、withoutHighRtt 与 recommendationEligible。[跟踪统计定义](TRACKING_CALIBRATION.md)
+
+### v0.7.7
+
+只读诊断 rounds 新增 3000。WebSocket 发布实时状态和计数，最终明细通过 `GET /api/v1/diagnostic-report?format=json&armedAt=...` 获取，format 也可为 csv。请求使用当前 Jog 会话的 Bearer token，armedAt 必须与已结束的诊断一致。JSON schemaVersion 3 逐行标明连接代次和类型。CSV 用 recordType 区分原查询、验证、补测、事件和尝试。详情见 [通信诊断](COMMUNICATION_DIAGNOSTICS.md)。

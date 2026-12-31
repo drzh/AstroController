@@ -1,6 +1,7 @@
 import {words,hex,summarize,recommend} from './calibration.mjs'
 import {openLab,configureLab,labInput} from './lab-ui.js'
 import {screenOption} from '/screen.js'
+import {startDesktopInput} from './desktop-input.js'
 
 const $=id=>document.getElementById(id)
 const strings={
@@ -9,6 +10,9 @@ const strings={
  diagConsent:['已确认双轴静止、跟踪关闭，且无其他控制端。','Both axes are stationary, tracking is off and other controllers are disconnected.'],
  rounds:['轮数','Rounds'],interval:['间隔','Interval'],diagStart:['开始 · A','Start · A'],diagStop:['取消诊断 · B','Cancel · B'],
  diagnosing:['只读查询中','Reading positions'],completed:['查询完成','Finished'],encoder_motion:['编码器变化，终止诊断。立即检查并物理断电。','Encoder changed. Check mount and cut power now.'],
+ exportFailed:['导出失败','Export failed'],diagRetry:['重连','Reconnect'],diagBackoff:['等待重连','Waiting'],diagConnecting:['连接中','Connecting'],
+ diagValidating:['校验双轴','Verifying both axes'],diagRetesting:['补测中','Retesting'],
+ diagRecovered:['已恢复','Recovered'],diagExhausted:['重连次数已用尽','Reconnect attempts exhausted'],
  diagTimeout:['只读超时','Read timeout'],diagQuality:['当前 / 最大 RTT','Current / max RTT'],
  diagHigh:['高延迟','High latency'],diagRecent:['最近异常','Last issue'],
  diagFieldNote:['还需单独验收运动停止。','Motion stop requires separate field verification.'],
@@ -140,6 +144,7 @@ const strings={
 const key=location.hash.slice(1)
 if(key)history.replaceState(null,'',location.pathname)
 let lang='zh',theme='night',token,socket,version,seq=0,online=false
+let desktopJog=false
 let state={phase:'locked',versions:[],preflight:[],result:{}}
 const t=id=>{
  const text=strings[id][lang==='zh'?0:1]
@@ -504,8 +509,7 @@ window.addEventListener('pagehide',()=>halt())
 document.addEventListener('visibilitychange',()=>{if(document.hidden)halt()})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')halt()})
 document.addEventListener('contextmenu',e=>e.preventDefault())
-// Only fresh native L2 + D-pad snapshots renew a physical hold. The page
-// timer never fabricates an input heartbeat for a disconnected controller.
+// Fresh L2 + D-pad snapshots renew a physical hold on either input path.
 window.astroInput=(bits,axes,at)=>{
  const prior=physical
  physical=bits||0
@@ -761,6 +765,11 @@ async function init(){
     lang=cfg.language
     theme=cfg.theme
     configureLab(cfg.lab,lab=>api("config",{language:lang,theme,lab}))
+    if(data.desktopJog && !desktopJog){
+     desktopJog=true
+     display.setNative(false)
+     startDesktopInput((...input)=>window.astroInput(...input))
+    }
     display.load(cfg.keepScreenOn)
     version=data.appVersion
     siderealMode=Boolean(data.jog.siderealNorth)
@@ -782,7 +791,6 @@ async function init(){
    historyRows.set(row.id,row)
   }
   state=next
-  if(next.diagnostics && !engaged())exportDiagnostics()
   translate()
  }
 }
@@ -791,6 +799,7 @@ init().catch(disconnected)
 function diagLabel(){
  if(engaged())return t('diagnosing')
  if(['completed','encoder_motion','cancelled'].includes(state.reason))return t(state.reason)
+ if(state.reason==='recovery_exhausted')return t('diagExhausted')
  return t('diagFailed')+' · '+state.reason
 }
 function paintDiagnostics(){
@@ -801,8 +810,13 @@ function paintDiagnostics(){
  $('diagStop').disabled=!busy
  $('diagJSON').hidden=$('diagCSV').hidden=busy || !d
  const pct=n=>(n*100).toFixed(1)+'%'
+ const recovery={backoff:'diagBackoff',connecting:'diagConnecting',validating:'diagValidating',retesting:'diagRetesting',
+  recovered:'diagRecovered',recovery_exhausted:'diagExhausted',cancelled:'cancelled',encoder_motion:'encoder_motion'}
+ const phase=recovery[d?.recoveryStatus]
+ const retry=phase?[t('diagRetry')+' '+d.recoveryAttempt+'/5',t(phase),(d.recoveryDurationMs/1000).toFixed(2)+' s'] : []
+
  $('diagStatus').textContent=d?[state.source,diagLabel(),d.queries+'/'+d.total,t('diagRates'),
-  [d.completeRate,d.successRate,d.timeoutRate,d.lateRate].map(pct).join(' / ')].join(' · '):''
+  [d.completeRate,d.successRate,d.timeoutRate,d.lateRate].map(pct).join(' / '),...retry].join(' · '):''
  const states={ok:['正常','Normal'],late:['迟到','Late'],timeout:['超时','Timeout'],
   tcp_disconnected:['断线','Disconnected'],write_failed:['写入失败','Write failed'],invalid:['帧不匹配','Invalid reply'],
   frame_or_transport_error:['读取失败','Read failed'],cancelled:['已取消','Cancelled']}
@@ -810,17 +824,46 @@ function paintDiagnostics(){
  $('diagQuality').textContent=d?[label(d.lastStatus),t('diagQuality')+' '+(d.queries?d.lastRttMs:'—')+' / '+(d.completeReplies?d.rtt.maxRttMs:'—')+' ms',
   t('diagHigh')+' '+d.highLatencyCount,t('diagTimeout')+' '+d.timeoutMs+' ms',t('diagRecent')+' '+label(d.lastError),t('diagFieldNote')].join(' · '):t('diagFieldNote')
 }
-function exportDiagnostics(){
- const {source,reason,armedAt,diagnostics}=state
- const metadata={scenario:'communication_diagnostics',schemaVersion:diagnostics.schemaVersion,appVersion:version,armedAt,source,reason,timeoutMs:diagnostics.timeoutMs,durationMs:diagnostics.durationMs}
- const rows=diagnostics.rows||[]
- $('diagLog').textContent=JSON.stringify({...metadata,...diagnostics})
- const keys=['axis','txAt','echoAt','rxAt','tx','echo','rx','rttMs','echoDelayMs','actualIntervalMs','timeout','status','count','deltaCounts','remainingHex','readError']
- const field=value=>'"'+String(value??'').replace(/"/g,'""')+'"'
- const lines=[[...Object.keys(metadata),...keys].map(field).join(',')]
- for(const row of rows)lines.push([...Object.values(metadata),...keys.map(k=>row[k])].map(field).join(','))
- $('diagTable').textContent=JSON.stringify({...metadata,csv:lines.join('\r\n')+'\r\n'})
+// Android fetches the finished report directly from the authenticated
+// loopback session to avoid size limits on evaluateJavascript responses.
+window.astroDiagnosticExport=()=>state.diagnostics && !engaged() && !waiting?[token,state.armedAt]:null
+
+function downloadFile(blob,filename){
+ const url=URL.createObjectURL(blob)
+ const link=document.createElement('a')
+ link.href=url
+ link.download=filename
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
+function reportFilename(scenario,ext){
+ const started=new Date(state.armedAt).toISOString().replaceAll('-','').replaceAll(':','').replace('T','_').replace('.','_').replace('Z','')
+ return 'AstroController_'+started+'_'+scenario+'.'+ext
+}
+for(const [id,format] of [['diagJSON','json'],['diagCSV','csv']]){
+ $(id).onclick=async e=>{
+  if(!desktopJog)return
+  e.preventDefault()
+  if(!window.astroDiagnosticExport())return
+  const filename=reportFilename('communication_diagnostics',format)
+  try{
+   const res=await fetch('/api/v1/diagnostic-report?format='+format+'&armedAt='+state.armedAt,{
+    headers:{Authorization:'Bearer '+token}
+   })
+   if(!res.ok)throw Error('export')
+   downloadFile(await res.blob(),filename)
+  }catch{$('diagQuality').textContent=t('exportFailed')}
+ }
+}
+$('share').onclick=e=>{
+ if(!desktopJog)return
+ e.preventDefault()
+ const raw=$('log').textContent
+ if(!raw)return
+ const {scenario}=JSON.parse(raw)
+ downloadFile(new Blob([raw],{type:'application/json'}),reportFilename(scenario,'json'))
+}
+
 function beginDiagnostics(){
  if($('diagStart').disabled || !$('diagDialog').open || !usable() || !document.hasFocus())return
  waiting=true

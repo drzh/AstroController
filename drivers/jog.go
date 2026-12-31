@@ -127,8 +127,14 @@ func (link *JogLink) Frames() []mount.JogFrame {
 	return s.frames
 }
 
-func (link *JogLink) ProbePosition(ctx context.Context, axis mount.Axis, limit time.Duration) mount.ProbeRow {
+// DiagnosticLink owns one socket and exposes only the position command.
+type DiagnosticLink struct{ conn net.Conn }
+
+func NewDiagnosticLink(conn net.Conn) *DiagnosticLink { return &DiagnosticLink{conn: conn} }
+func (link *DiagnosticLink) Close()                   { _ = link.conn.Close() }
+
+func (link *DiagnosticLink) ProbePosition(ctx context.Context, axis mount.Axis, limit time.Duration) mount.ProbeRow {
 	// Diagnostics exports the raw query rows directly. Avoid recording a
 	// second copy of every frame in the motion trace.
-	return celestron.ProbePosition(ctx, link.stream.Conn, axis, limit)
+	return celestron.ProbePosition(ctx, link.conn, axis, limit)
 }

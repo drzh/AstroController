@@ -4,7 +4,6 @@ package bridge
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"net"
 	"net/http"
@@ -30,10 +29,12 @@ type instance struct {
 // Display only changes the foreground window. Implementations post to the UI thread.
 type Display interface{ KeepScreenOn(enabled bool) }
 
-func Start(dir string) (string, error)                      { return start(dir, "demo", nil, nil) }
-func StartReadOnly(dir string) (string, error)              { return start(dir, "inspect", nil, nil) }
-func StartDemo(dir string, display Display) (string, error) { return start(dir, "demo", nil, display) }
-func start(dir, mode string, open transport.Open, display Display) (string, error) {
+func Start(dir string) (string, error)         { return start(dir, "demo", nil, nil, nil) }
+func StartReadOnly(dir string) (string, error) { return start(dir, "inspect", nil, nil, nil) }
+func StartDemo(dir string, display Display) (string, error) {
+	return start(dir, "demo", nil, nil, display)
+}
+func start(dir, mode string, open, openDiagnostics transport.Open, display Display) (string, error) {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
 	if current != nil {
@@ -48,7 +49,7 @@ func start(dir, mode string, open transport.Open, display Display) (string, erro
 	var sup *safety.Supervisor
 	switch mode {
 	case "jog":
-		app, err = server.NewJog(port, filepath.Join(dir, "jog", "preferences.json"), open)
+		app, err = server.NewJogWithDiagnostics(port, filepath.Join(dir, "jog", "preferences.json"), open, openDiagnostics)
 	case "stopcheck":
 		app, err = server.NewZeroCheck(port, filepath.Join(dir, "stopcheck", "preferences.json"), open)
 	case "inspect":
@@ -71,14 +72,8 @@ func start(dir, mode string, open transport.Open, display Display) (string, erro
 	key := rand.Text()
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := &http.Server{
-		BaseContext: func(net.Listener) context.Context { return ctx },
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/v1/session" && subtle.ConstantTimeCompare([]byte(key), []byte(r.Header.Get("X-Demo-Key"))) != 1 {
-				http.Error(w, "Forbidden", http.StatusForbidden)
-				return
-			}
-			app.ServeHTTP(w, r)
-		}),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		Handler:           app.LocalSessionHandler(key),
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384,
 	}
 	current = &instance{app, srv, cancel}

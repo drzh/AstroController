@@ -1,6 +1,8 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.6
+# AstroController v0.7.7
+
+Stationary diagnostics can reconnect after a lost or invalid reply. A fresh connection verifies RA and DEC before repeating the interrupted read. The report records connection generations and recovery attempts. Up to 3000 rounds are available. Follow the [field steps](docs/ANDROID.md) for stop verification.
 
 **Field validation pending.** With both axes stationary and tracking off, tap **Link → Communication Diagnostics**. Start with 100 rounds, RA + DEC, 1000 ms intervals and the default 3000 ms read deadline. Press A to query, B to cancel reads, then share JSON and CSV. The diagnostic issues position queries only. Its 800, 1500, 3000 and 5000 ms choices apply only to stationary diagnostics. Motion sampling is limited to 3000 ms and is cancelled on stop, lease expiry or the trial deadline. Unexpected movement or uncertain stopping requires immediate physical power-off. [Windows probe and capture guide](docs/SKYPORTAL_TCP_LATENCY.md) · [Diagnostic guide](docs/COMMUNICATION_DIAGNOSTICS.md) · [ACK handling](docs/AUX_TRANSACTION_MODEL.md) · [Timing sensitivity](docs/TRACKING_CALIBRATION.md)
 
@@ -14,12 +16,12 @@ Open **Lab** for 30, 60, 300, 600 or 1800 seconds of offline encoder data. Compa
 
 | App | Build or startup | Purpose |
 |---|---|---|
-| Jog | `dist/AstroController-jog-debug.apk` | Single-axis jogs at rates 1–9, tracking-zero checks, northern sidereal trials and logs |
+| Jog | Android APK or desktop `--jog` | Single-axis jogs at rates 1–9, tracking-zero checks, northern sidereal trials and logs |
 | Inspect | `--real` or Android Inspect | Offline diagnostics on desktop. Existing Android installs allow manually confirmed reads |
 | Zero Check | Android Zero Check | Standalone manual zero test for both axes |
 | Demo | `--demo` or Android Demo | Simulated gamepad, tracking and calibration |
 
-For field testing see [Android setup](docs/ANDROID.md). To use the desktop app, run one command from the project root and open the local URL shown.
+For field testing see [Android setup](docs/ANDROID.md) or [Windows and Linux Jog](docs/DESKTOP_JOG.md). Desktop live Jog uses `--jog --skyportal-interface <Wi-Fi interface>`. All three platforms use the same safety limits. For offline desktop Inspect, run the corresponding command and open its local URL.
 
 ```bash
 ./dist/astrocontroller --real
@@ -54,9 +56,9 @@ On v0.6.7, the stationary CG-5 returned both tracking-zero acknowledgements. All
 2. Tap **Tracking zero → Check zeros**. Review the [checklist](docs/jog-tracking-confirm.png) and confirm once. The app checks both MCs for 5.07, reads both positions, then sends one zero each to RA and DEC. Both zero requests were acknowledged during the stationary v0.6.7 trial.
 3. After both replies, Jog reads the axes again and waits five seconds before sampling once more. Compare the two [post-zero readings](docs/jog-tracking-zero.png), enter your observation in [Results & log](docs/jog-tracking-report.png) and share the JSON. B cancels remaining steps. **Cut power immediately if movement is unexpected or uncertain.** A zero difference records only the net change during that interval. [Test criteria](docs/ACCEPTANCE.md#v067-验收文件) · [Wire evidence](docs/PROTOCOL.md#v066-跟踪清零)
 
-## Real manual control on Android
+## Real manual control
 
-1. Check for v0.7.6 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check for v0.7.7 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
 3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).

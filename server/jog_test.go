@@ -4,6 +4,7 @@ import (
 	"astrocontroller/core/safety"
 	"context"
 	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -112,5 +113,26 @@ func TestJogUnconfirmedStopSurvivesHostRestart(t *testing.T) {
 	}
 	if b, err := os.ReadFile(path + ".motion"); err != nil || string(b) != "false\n" {
 		t.Fatal(string(b), err)
+	}
+}
+
+func TestDesktopJogSessionKey(t *testing.T) {
+	app, err := NewJog("8765", filepath.Join(t.TempDir(), "prefs.json"), func(context.Context) (net.Conn, error) {
+		t.Fatal("session issuance opened a mount socket")
+		return nil, ErrWiFi
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Shutdown()
+	handler := app.LocalSessionHandler("launch-key")
+	for key, want := range map[string]int{"": 403, "wrong": 403, "launch-key": 200} {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:8765/api/v1/session", nil)
+		req.Header.Set("X-Demo-Key", key)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		if out.Code != want {
+			t.Fatal(out.Code, want)
+		}
 	}
 }

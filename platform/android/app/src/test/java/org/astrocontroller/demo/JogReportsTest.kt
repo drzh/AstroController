@@ -47,6 +47,20 @@ class JogReportsTest {
         assertThrows(IllegalArgumentException::class.java) { reports.save("x", "jog_once", start, zone, true) }
     }
 
+    @Test fun streamsLongDiagnosticsAndDropsIncompleteDownloads() {
+        val reports = JogReports(cache.root)
+        val payload = ByteArray(2_100_000) { (it % 256).toByte() }
+        for (csv in listOf(true, false)) {
+            val file = reports.saveDiagnostic(payload.inputStream(), start, csv, zone)
+            assertEquals(if (csv) "csv" else "json", file.extension)
+            assertArrayEquals(payload, file.readBytes())
+        }
+        assertThrows(java.io.IOException::class.java) {
+            reports.saveDiagnostic(ByteArray(0).inputStream(), start, false, zone)
+        }
+        assertEquals(2, File(cache.root, "jog-reports").listFiles()?.size)
+    }
+
     @Test fun longSimulationReport() {
         val reports = JogReports(cache.root)
         val log = "x".repeat(100000)

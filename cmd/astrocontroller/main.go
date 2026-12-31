@@ -28,15 +28,26 @@ func listen(port int) net.Listener {
 func main() {
 	real := flag.Bool("real", false, "isolated read-only diagnostics (hardware blocked, loopback only)")
 	demo := flag.Bool("demo", false, "start the isolated simulation (required)")
+	jog := flag.Bool("jog", false, "start the local SkyPortal Jog UI")
+	nic := flag.String("skyportal-interface", "", "connected SkyPortal Wi-Fi interface for --jog")
 	port := flag.Int("port", 8765, "local Web port")
 	tcp := flag.Int("sim-port", 0, "optional local read-only AUX simulator port (0 disables)")
-	dir := flag.String("config-dir", "", "parent of the demo preferences directory")
+	dir := flag.String("config-dir", "", "parent of the preferences directory")
 	delay := flag.Duration("sim-delay", 0, "TCP simulator response delay")
 	fault := flag.String("sim-fault", "", "TCP simulator: echo, corrupt, drop, disconnect")
 	minor := flag.Uint("sim-minor", 7, "simulated MC 5.xx minor version, 0-99")
 	flag.Parse()
-	if *demo == *real || flag.NArg() != 0 || (*real && *tcp != 0) {
-		log.Fatal("v" + server.Version + " requires --demo or --real. --sim-port is Demo only. Hardware is disabled.")
+	modes := 0
+	for _, enabled := range []bool{*demo, *real, *jog} {
+		if enabled {
+			modes++
+		}
+	}
+	if modes != 1 || flag.NArg() != 0 || (!*demo && *tcp != 0) || (!*jog && *nic != "") {
+		log.Fatal("select exactly one of --demo, --real or --jog. --sim-port is Demo only.")
+	}
+	if *jog && *nic == "" {
+		log.Fatal("--jog requires --skyportal-interface")
 	}
 	if *minor > 99 || *delay < 0 || *delay > 4*time.Second {
 		log.Fatal("invalid simulator options")
@@ -47,6 +58,12 @@ func main() {
 			log.Fatal(err)
 		}
 		*dir = filepath.Join(base, "AstroController")
+	}
+	if *jog {
+		if err := serveDesktopJog(listen(*port), *dir, *nic); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *real {
 		l := listen(*port)

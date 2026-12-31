@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,7 +18,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-const Version = "0.7.6"
+const Version = "0.7.7"
 
 type Server struct {
 	sup        *safety.Supervisor
@@ -111,6 +112,18 @@ func decode(r *http.Request, dst any) bool {
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
+}
+
+// LocalSessionHandler limits session issuance to a locally displayed key.
+// The browser sends the key in a header after removing the URL fragment.
+func (s *Server) LocalSessionHandler(key string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/session" && subtle.ConstantTimeCompare([]byte(key), []byte(r.Header.Get("X-Demo-Key"))) != 1 {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		s.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

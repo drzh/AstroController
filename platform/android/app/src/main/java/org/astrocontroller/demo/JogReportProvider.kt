@@ -12,6 +12,9 @@ import android.provider.OpenableColumns
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
 
 private fun reportType(name: String?) = when (name?.substringAfterLast('.')) {
     "csv" -> "text/csv"
@@ -24,6 +27,28 @@ internal fun jogShareIntent(context: Context, log: String): Intent {
     val csv = report.getString("scenario") == "communication_diagnostics" && report.has("csv")
     val file = JogReports(context.cacheDir).save(if (csv) report.getString("csv") else log,
         report.getString("scenario"), report.getLong("armedAt"), csv = csv)
+    return shareFile(context, file)
+}
+
+internal fun diagnosticShareIntent(context: Context, port: Int, token: String, armedAt: Long, csv: Boolean): Intent {
+    require(port in 1..65535 && token.isNotBlank() && armedAt > 0)
+    val format = if (csv) "csv" else "json"
+    val url = URL("http://127.0.0.1:$port/api/v1/diagnostic-report?format=$format&armedAt=$armedAt")
+    val connection = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+    try {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 3000
+        connection.readTimeout = 10000
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        check(connection.responseCode == 200)
+        val file = connection.inputStream.use { JogReports(context.cacheDir).saveDiagnostic(it, armedAt, csv) }
+        return shareFile(context, file)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun shareFile(context: Context, file: File): Intent {
     val uri = Uri.Builder().scheme("content").authority(context.packageName + ".reports")
         .appendPath(file.name).build()
     return Intent(Intent.ACTION_SEND).apply {

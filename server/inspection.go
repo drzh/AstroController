@@ -101,6 +101,7 @@ func (f deviceFile) valid() bool {
 type inspection struct {
 	jog           *safety.Supervisor
 	jogSimulation bool
+	desktopJog    bool
 	check         safety.ZeroCheck
 	open          transport.Open
 	scanning      bool
@@ -225,6 +226,16 @@ func (x *inspection) socket(ctx context.Context, ws *websocket.Conn, id string) 
 func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path string) {
 	x := s.inspect
 	x.mu.Lock()
+	if x.jog != nil && path == "diagnostic-report" {
+		authorized := x.clients[id] != nil
+		x.mu.Unlock()
+		if !authorized {
+			fail(w, 401, "unauthorized")
+			return
+		}
+		x.diagnosticExport(w, r)
+		return
+	}
 	defer x.mu.Unlock()
 	c := x.clients[id]
 	if c == nil {

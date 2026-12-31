@@ -43,6 +43,7 @@ func TestProbeConsentAndStop(t *testing.T) {
 	for _, action := range []string{"stop", "arm", "disconnect", "latched"} {
 		dev := &passiveDevice{hold: true}
 		s := NewJog(func() time.Time { return now }, func(context.Context) (mount.JogDevice, error) { return dev, nil })
+		s.ConfigureDiagnostics(func(context.Context) (mount.DiagnosticProbe, error) { return dev, nil })
 		s.ConfigureJogInterlock(action == "latched", func(bool) error { return nil })
 		err := s.JogInput(input)
 		if action == "latched" {
@@ -75,7 +76,7 @@ func TestProbeConsentAndStop(t *testing.T) {
 }
 
 func TestDiagnosticMotionAndLimits(t *testing.T) {
-	for _, n := range []int{100, 300, 1000} {
+	for _, n := range []int{100, 300, 1000, 3000} {
 		for _, ms := range []int{500, 1000, 2000} {
 			for _, axes := range []string{"RA", "DEC", "both"} {
 				if !(DiagnosticOptions{Rounds: n, Interval: ms, Axes: axes}).valid() {
@@ -86,7 +87,8 @@ func TestDiagnosticMotionAndLimits(t *testing.T) {
 	}
 	d := Diagnostics{DiagnosticOptions: DiagnosticOptions{Rounds: 2, Axes: "both"}}
 	dev := &passiveDevice{}
-	reason := runDiagnostics(t.Context(), dev, &d, func(Diagnostics) {})
+	run := diagnosticSession{report: &d, open: func(context.Context) (mount.DiagnosticProbe, error) { return dev, nil }, wait: diagnosticWait, publish: func(Diagnostics) {}}
+	reason := run.run(t.Context())
 	if reason != "encoder_motion" || d.Queries != 3 || d.Rows[2].Delta != 1 || d.OK != 3 || dev.moves+dev.zeros != 0 {
 		t.Fatal(reason, d)
 	}

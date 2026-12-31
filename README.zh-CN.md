@@ -1,6 +1,8 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.6
+# AstroController v0.7.7
+
+静止诊断新增每故障查询最多五次重连和 3000 轮选项。新连接验证 RA、DEC 后补测，报告逐次记录代次、原始失败与恢复结果。实机操作见 [Android 验收](docs/ANDROID.md)。
 
 **本版实机待验。** 确认静止和跟踪关闭后，点“诊断”，先做双轴 100 轮、1000 ms 间隔，默认只读等待 3000 ms。静止诊断另可选 800、1500 或 5000 ms。运动采样最多等待 3000 ms，停止、租约失效和到期时取消。按 A 查询，B 仅取消读取，结束后分享 JSON 和 CSV。首次实机短测只使用 30 和 60 秒，暂缓 120 和 300 秒。运动异常或停止未确认时立即物理断电。[Windows 采集手册](docs/SKYPORTAL_TCP_LATENCY.md) · [通信诊断](docs/COMMUNICATION_DIAGNOSTICS.md) · [回执与停机](docs/AUX_TRANSACTION_MODEL.md) · [测量误差](docs/TRACKING_CALIBRATION.md)
 
@@ -14,7 +16,7 @@
 
 | 入口 | 构建或启动方式 | 用途 |
 |---|---|---|
-| Jog | `dist/AstroController-jog-debug.apk` | 1～9 档单轴点动、跟踪清零、北半球恒星短测和日志 |
+| Jog | Android APK 或桌面 `--jog` | 1～9 档单轴点动、跟踪清零、北半球恒星短测和日志 |
 | Inspect | `--real` 或 Android Inspect | 桌面离线诊断。已安装的 Android 版可手动只读查询 |
 | Zero Check | Android Zero Check | 独立双轴手动零速测试 |
 | Demo | `--demo` 或 Android Demo | 模拟手柄、跟踪和校准 |
@@ -54,13 +56,17 @@ v0.6.7 已通过静止状态下的双轴跟踪清零验收。两轴回执齐全�
 2. 点击“跟踪清零 → 准备清零”，核实[清单](docs/jog-tracking-confirm.png)并确认一次。程序核对两轴 MC 5.07、读取初始位置，依次发送 RA 和 DEC 跟踪零速，各一次。v0.6.7 的静止台架实测已取得这两条清零指令的回执。
 3. 回执齐全后程序读一次位置，等 5 秒再读一次。核对[两次清零后读数](docs/jog-tracking-zero.png)，在[验收与日志](docs/jog-tracking-report.png)填写现场状态并分享 JSON。B 键可取消剩余步骤。**运动异常或无法确认静止时立即物理断电。** 读数相同只表示该时段净变化为零。[验收标准](docs/ACCEPTANCE.md#v067-验收文件) · [协议证据](docs/PROTOCOL.md#v066-跟踪清零)
 
-## Android 实机点动
+## 实机点动
 
-1. 打开 [Jog](docs/jog-071.png)，确认左上角版本为 v0.7.6。卸下镜筒和配重，确认两轴与线缆有足够空间，设备静止且跟踪已关闭。退出其他控制软件，核实热点。
+1. 打开 [Jog](docs/jog-071.png)，确认左上角版本为 v0.7.7。卸下镜筒和配重，确认两轴与线缆有足够空间，设备静止且跟踪已关闭。退出其他控制软件，核实热点。
 2. 在 1～9 档中选择档位。初次建议用默认 6 档短按。点“准备点动”，核对[现场清单](docs/jog-confirm.png)，在清单下方一次确认全部条件。双轴 MC 5.07、手动零速回执和位置读数通过后出现[就绪界面](docs/jog-ready.png)。
 3. 15 秒内按住一个屏幕方向，或按住 L2 再按十字键。左右为 RA−、RA+，上下为 DEC+、DEC−。每轮只动一轴，复核所选轴固件后发令。10 秒为按住上限，输入超时为 500 ms。点动停止只清除手动速度。
 4. 松开、按 B 或“停止点动”请求两轴手动零速，活动轴优先。**运动异常或无法确认停转时立即物理断电。** 回执不完整会[锁定会话](docs/jog-fault.png)。
 5. 双轴零速回复后读取结束位置。打开[验收与日志](docs/jog-report.png)，核对通信、回执与两轴计数变化，手动记录机械运动和停转，分享 JSON。[验收标准](docs/ACCEPTANCE.md#v065-jog-验收) · [协议证据](docs/PROTOCOL.md#v065-档位与位置) · [安全限制](docs/SAFETY.md)
+
+## Windows 和 Linux Jog
+
+桌面端使用 `--jog --skyportal-interface <Wi-Fi 网卡名称>`，打开终端打印的本地 URL。Android、Windows 和 Linux 共享固件检查、时限、租约、停机确认及故障锁定。桌面标准手柄可按 L2 加方向，B 停止。诊断及运动日志可在浏览器下载。[桌面启动与现场步骤](docs/DESKTOP_JOG.md)
 
 ## 屏幕常亮
 

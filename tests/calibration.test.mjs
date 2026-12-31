@@ -64,7 +64,7 @@ test('v0.7.4 field trials remain readable without nominating interrupted or timi
 
 test('legacy Android diagnostics archives retain the old timeout semantics',()=>{
  const dir='docs/acceptance/'
- const files=readdirSync(dir).filter(name=>name.endsWith('_communication_diagnostics.json'))
+ const files=readdirSync(dir).filter(name=>name.endsWith('_communication_diagnostics.json') && name.startsWith('AstroController_20261230_19'))
  assert.equal(files.length,9)
  const totals={ok:0,late:0,timeout:0}
  for(const file of files){
@@ -87,4 +87,19 @@ test('legacy Android diagnostics archives retain the old timeout semantics',()=>
   }
  }
  assert.deepEqual(totals,{ok:715,late:5,timeout:8})
+})
+
+test('v0.7.6 hard deadlines keep late replies and partial frames distinct',()=>{
+ const ids=['215806_528','220854_829','222210_102']
+ const logs=ids.map(id=>JSON.parse(readFileSync('docs/acceptance/AstroController_20261230_'+id+'_communication_diagnostics.json')))
+ assert.deepEqual(logs.map(d=>[d.queries,d.completeReplies,d.noReplyCount,d.rtt.maxRttMs]),
+  [[600,600,0,4029],[25,24,1,225],[527,526,1,4254]])
+ for(const d of logs){
+  assert.equal(d.schemaVersion,2)
+  assert.equal(d.timeoutMs,5000)
+  assert.equal(d.queries,d.rows.length)
+  assert.equal(d.rtt.histogram.reduce((a,b)=>a+b),d.completeReplies)
+  assert.ok(d.rows.every(r=>r.deltaCounts===0))
+ }
+ assert.equal(logs[2].rows.at(-1).remainingHex,'3b0610')
 })

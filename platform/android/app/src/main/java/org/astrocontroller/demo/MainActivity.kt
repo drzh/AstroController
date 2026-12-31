@@ -3,6 +3,7 @@ package org.astrocontroller.demo
 import android.app.Activity
 import android.content.Intent
 import org.json.JSONTokener
+import org.json.JSONArray
 import android.hardware.input.InputManager
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -20,6 +21,7 @@ class MainActivity : Activity() {
     private val jog = BuildConfig.BUILD_TYPE == "jog"
     private val diagnostic = BuildConfig.BUILD_TYPE in setOf("inspect", "stopcheck")
     private var browser: WebView? = null
+    private var sharingDiagnostic = false
 
     private val input = ControllerInput(
         interrupt = { if (jog) Bridge.interruptJog() },
@@ -68,17 +70,17 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if ((diagnostic || jog) && request.isForMainFrame && request.hasGesture() && allowed(request.url)
                         && request.url.path == "/share" && allowed(Uri.parse(view.url ?: ""))) {
-                        val field = if (jog) when (request.url.query) {
-                            "lab" -> "labLog"
-                            "json" -> "diagLog"
-                            "csv" -> "diagTable"
-                            else -> "log"
-                        } else "log"
+                        val format = request.url.query
+                        if (jog && (format == "json" || format == "csv")) {
+                            shareDiagnostics(view, start.port, format == "csv")
+                            return true
+                        }
+                        val field = if (jog && format == "lab") "labLog" else "log"
                         view.evaluateJavascript("document.getElementById('$field').textContent") { result ->
                             if (browser !== view) return@evaluateJavascript
                             try {
                                 val log = JSONTokener(result ?: "null").nextValue() as? String
-                                require(!log.isNullOrBlank() && log.length <= (if (field.startsWith("diag")) 1048576 else if (jog) 524288 else 16384))
+                                require(!log.isNullOrBlank() && log.length <= (if (jog) 524288 else 16384))
                                 val send = if (jog) jogShareIntent(this@MainActivity, log)
                                 else Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
@@ -105,6 +107,36 @@ class MainActivity : Activity() {
             browser = null
             Bridge.stop()
             setContentView(TextView(this).apply { text = "AstroController startup failed / 启动失败" })
+        }
+    }
+
+    private fun shareDiagnostics(view: WebView, port: Int, csv: Boolean) {
+        if (sharingDiagnostic) return
+        sharingDiagnostic = true
+        view.evaluateJavascript("window.astroDiagnosticExport()") { result ->
+            if (browser !== view) {
+                sharingDiagnostic = false
+                return@evaluateJavascript
+            }
+            val report = try {
+                JSONArray(result ?: "null")
+            } catch (e: Exception) {
+                sharingDiagnostic = false
+                Toast.makeText(this, "Cannot share log / 日志分享失败", Toast.LENGTH_LONG).show()
+                return@evaluateJavascript
+            }
+            Thread {
+                val send = runCatching {
+                    diagnosticShareIntent(applicationContext, port, report.getString(0), report.getLong(1), csv)
+                }.getOrNull()
+                runOnUiThread {
+                    sharingDiagnostic = false
+                    if (browser === view) {
+                        if (send != null) startActivity(Intent.createChooser(send, "AstroController"))
+                        else Toast.makeText(this, "Cannot share log / 日志分享失败", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
         }
     }
 

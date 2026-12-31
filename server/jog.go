@@ -25,7 +25,12 @@ import (
 // NewJog is a separate Android launch target. It reuses the authenticated
 // local session and preferences only. No HTTP path can issue a motor command.
 func NewJog(port, path string, open transport.Open) (*Server, error) {
-	if open == nil {
+	return NewJogWithDiagnostics(port, path, open, open)
+}
+
+// Separate connectors keep diagnosis dial and recovery policy out of motion.
+func NewJogWithDiagnostics(port, path string, open, openDiagnostics transport.Open) (*Server, error) {
+	if open == nil || openDiagnostics == nil {
 		return nil, errors.New("missing jog connector")
 	}
 	app, err := NewReadOnly(port, path)
@@ -46,6 +51,13 @@ func NewJog(port, path string, open transport.Open) (*Server, error) {
 			return nil, err
 		}
 		return drivers.NewJogLink(c), nil
+	})
+	app.inspect.jog.ConfigureDiagnostics(func(ctx context.Context) (mount.DiagnosticProbe, error) {
+		c, err := openDiagnostics(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return drivers.NewDiagnosticLink(c), nil
 	})
 	guard := path + ".motion"
 	active := false
@@ -70,6 +82,9 @@ func NewSimulatedJog(port, path string, open transport.Open) (*Server, error) {
 	}
 	return app, err
 }
+
+// EnableDesktopJog selects browser gamepad input and file downloads.
+func (s *Server) EnableDesktopJog() { s.inspect.desktopJog = true }
 
 func (s *Server) InterruptJog() {
 	if s.inspect != nil && s.inspect.jog != nil {
@@ -216,11 +231,16 @@ func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 		if st != old {
 			writeCtx, stop := context.WithTimeout(ctx, 400*time.Millisecond)
 			report := describeJog(st)
+			if report.Diagnostics != nil {
+				summary := *report.Diagnostics
+				summary.Rows, summary.RecoveryEvents = nil, nil
+				report.Diagnostics = &summary
+			}
 			report.Source = "skyportal"
 			if x.jogSimulation {
 				report.Source = "simulation"
 			}
-			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": report, "appVersion": Version})
+			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": report, "appVersion": Version, "desktopJog": x.desktopJog})
 			stop()
 			if err != nil {
 				return

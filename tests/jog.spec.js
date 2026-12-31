@@ -782,15 +782,15 @@ test('Read-only communication diagnostics, controller cancel and JSON/CSV',async
  await native(2)
  await native(0)
  await status('done')
- const log=JSON.parse(await by('diagLog').textContent())
+ const log=await diagnosticExport(page,'json')
  expect(log.reason).toBe('cancelled')
  expect(log.source).toBe('simulation')
  expect(log.rows.map(r=>r.tx)).toEqual(['3b03201001cc','3b03201101cb'])
  expect(log.successRate).toBe(1)
- expect(log.schemaVersion).toBe(2)
+ expect(log.schemaVersion).toBe(3)
  expect(log.timeoutMs).toBe(3000)
  expect(log.rtt.histogram).toEqual([2,0,0,0,0,0,0])
- expect(JSON.parse(await by('diagTable').textContent()).csv).toContain('3b03201101cb')
+ expect(await diagnosticExport(page,'csv')).toContain('3b03201101cb')
  await by('diagClose').tap()
  await by('lang').tap()
  await by('openDiag').tap()
@@ -831,4 +831,88 @@ test('Foreground lease stops tracking while a long position read is outstanding'
  expect(log.result.commandIntervalMs).toBeLessThan(1800)
  expect(log.result).toMatchObject({raZeroAck:true,decZeroAck:true,zeroAttempts:[1,1]})
  expect(log.postChanges.map(p=>p.deltaCounts)).toEqual([0,0])
+})
+
+async function diagnosticExport(page,format){
+ return page.evaluate(async format=>{
+  const [token,armedAt]=window.astroDiagnosticExport()
+  const res=await fetch('/api/v1/diagnostic-report?format='+format+'&armedAt='+armedAt,{
+   headers:{Authorization:'Bearer '+token}
+  })
+  if(!res.ok)throw Error('Export failed '+res.status)
+  return format==='json'?res.json():res.text()
+ },format)
+}
+
+test('Read-only recovery verifies both axes on a fresh socket and exports retry evidence',async({page},info)=>{
+ const {by,status,native}=await openJog(page,info,'diagnostic_recover')
+ await by('openDiag').tap()
+ await by('rounds').selectOption('3000')
+ await by('diagAxes').selectOption('RA')
+ await by('diagTimeout').selectOption('800')
+ await by('diagConsent').check()
+ await page.evaluate(()=>{
+  const output=document.getElementById('diagStatus')
+  window.sawDiagnosticBackoff=false
+  new MutationObserver(()=>{
+   if(output.textContent.includes('等待重连'))window.sawDiagnosticBackoff=true
+  }).observe(output,{childList:true,characterData:true,subtree:true})
+ })
+ await by('diagStart').tap()
+ await expect(by('arm')).toBeDisabled()
+ await expect(by('diagStatus')).toContainText('已恢复')
+ expect(await page.evaluate(()=>window.sawDiagnosticBackoff)).toBe(true)
+ await native(2)
+ await native(0)
+ await status('done')
+ const d=await diagnosticExport(page,'json')
+ expect(d.source).toBe('simulation')
+ expect(d.rounds).toBe(3000)
+ expect(d.originalHardTimeouts).toBe(1)
+ expect(d.reconnectAttempts).toBe(1)
+ expect(d.recoveredEvents).toBe(1)
+ expect(d.retestReplies).toBe(1)
+ expect(d.completeReplies).toBe(d.queries)
+ expect(d.rows.slice(0,4).map(r=>[r.kind,r.connectionGeneration,r.logicalQuery,r.axis])).toEqual([
+  ['query',1,1,'RA'],['validation',2,1,'RA'],['validation',2,1,'DEC'],['retest',2,1,'RA']
+ ])
+ expect(d.rows[0].remainingHex).toBe('3b0610')
+ expect(d.recoveryEvents[0].attempts[0]).toMatchObject({number:1,backoffMs:500,connectionGeneration:2,outcome:'recovered'})
+ const csv=await diagnosticExport(page,'csv')
+ expect(csv).toContain('reconnect,3,simulation')
+ expect(csv).toContain('retest,3,simulation')
+ expect(await page.evaluate(async()=> (await fetch('/api/v1/diagnostic-report?format=json&armedAt=1')).status)).toBe(401)
+})
+
+test('Desktop Jog uses the same deadman with a standard browser controller',async({page},info)=>{
+ await page.addInitScript(()=>{
+  window.desktopButtons=Array.from({length:16},()=>({pressed:false,value:0}))
+  window.desktopPad={index:0,mapping:'standard',connected:true,buttons:window.desktopButtons,axes:[0,0,0,0]}
+  Object.defineProperty(navigator,'getGamepads',{value:()=>window.desktopPad?[window.desktopPad]:[]})
+ })
+ const {by,status,arm,errors}=await openJog(page,info,'desktop_jog')
+ const press=async(...buttons)=>page.evaluate(buttons=>window.desktopButtons.forEach((b,i)=>{
+  b.pressed=buttons.includes(i)
+  b.value=b.pressed?1:0
+ }),buttons)
+ await arm()
+ await press(15)
+ await status('ready')
+ await press()
+ await page.waitForTimeout(140)
+ await press(6)
+ await page.waitForTimeout(140)
+ await press(6,15)
+ await status('held')
+ await page.evaluate(()=>{window.desktopPad=null})
+ await status('done')
+ await by('report').tap()
+ const downloading=page.waitForEvent('download')
+ await by('share').tap()
+ const download=await downloading
+ const data=JSON.parse(await require('node:fs/promises').readFile(await download.path(),'utf8'))
+ expect(data.direction).toBe('ra+')
+ expect(data.acknowledgements).toBe('confirmed')
+ expect(data.trace.filter(r=>r.direction==='tx' && r.hex==='3b0420102406a2')).toHaveLength(1)
+ expect(errors).toEqual([])
 })
