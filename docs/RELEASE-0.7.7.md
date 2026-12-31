@@ -2,6 +2,25 @@
 
 基线为 v0.7.6（1787710）。三份新增现场 JSON 已逐字节归档，完整帧、编码器结果和查询数见 [验收记录](ACCEPTANCE.md#v076-实机诊断追加证据)。第 527 次查询在 5000 ms 到期时已收到回显和 3 字节位置残片，之前 526 次有完整回复，最大成功 RTT 4254 ms。这些数据来自 v0.7.6。
 
+## 发布验证 · 2026-12-31
+
+从源码提交 `3c3869f` 完成最终测试和构建。本地标签 `v0.7.7` 指向含本报告的发布提交，可用 `git rev-parse 'v0.7.7^{commit}'` 核对。
+
+- `go mod verify` 和 `go vet ./...` 通过。Go 常规与 race 各通过 263 项（各 85 个顶层测试），Python 抓包解析 12 项和 Node 日志兼容 6 项通过。
+- Playwright 分批通过全部 49 项，包含只读重连、双轴验证、诊断导出、桌面手柄断开和 30／60 秒限时停机及复测。各批通过用例与完整测试清单逐项匹配。
+- Android 从干净的模块构建目录完成 10 项 Jog JVM 测试和 APK 打包。已核对包名 `org.astrocontroller.demo.jog`、版本 `0.7.7-jog`、versionCode 24、双 ABI（arm64-v8a 和 x86_64）及两种 ABI 内嵌的 Jog 页面。APK 通过签名及对齐检查，签名证书 SHA-256 为 `4346b7f9a5ebddf82b5118df79f7dffc357799d59961ec8de74e5acfb4bfff95`。
+- Linux x64 成品通过回环 Jog 页面、本地会话密钥和进程退出检查。Windows x64 交叉构建成功，原生运行待验。开发和自动化测试均在离线或回环环境完成。
+
+## 产物及 SHA-256
+
+| 平台 | 文件（`dist/`） | 字节 | SHA-256 |
+|---|---|---:|---|
+| Android | `AstroController-jog-debug.apk` | 17,919,447 | `f2722d8a17e6f74aee00d4c9972932a79b339a39c3578c4c9f24d78ec684632f` |
+| Windows x64 | `AstroController.exe` | 11,869,184 | `039f08485fdcad2ca0aa1f2e4e6885015cb0844c9bd72306069c05398feb1e8f` |
+| Linux x64 | `astrocontroller` | 11,686,273 | `e679a21077fa89e123fc3abc3db1943c08558b107e1bab7576660b2b49c29959` |
+
+`dist/SHA256SUMS` 同时记录 AAR 和源码 JAR，五份产物均通过 `sha256sum -c SHA256SUMS` 校验。
+
 ## Windows 和 Linux Jog
 
 桌面 `--jog --skyportal-interface <Wi-Fi 网卡名称>` 使用与 Android 相同的 Jog 驱动、白名单、时限、租约和故障锁定。指定网卡必须匹配 Wi-Fi 类型、SkyPortal 直连子网及网关。新 TCP Socket 绑定到该网卡和源地址。浏览器通过启动密钥打开本地会话，支持标准手柄和下载。Windows 和 Linux 的实机路由、手柄及停机待验。[桌面启动说明](DESKTOP_JOG.md)
@@ -33,7 +52,9 @@ Schema 3 记录物理查询、连接代次、重连事件、恢复耗时和每�
 
 在 Retroid 安装 Jog。保持已核实的 CG-5 和 SkyPortal 环境，现场确认双轴静止、跟踪关闭且连接独占。首先用双轴、100 轮、1000 ms 间隔、5000 ms 等待，对照 v0.7.6。观察是否恢复、每次尝试的时间和两轴校验。通过后可按相同设置尝试 1000 或 3000 轮。按 B 可取消，结束后分享 JSON 和 CSV。实机运动仍按已有 30、60 秒现场步骤复验。详见 [Android 验收](ANDROID.md)。
 
-## 暂停交接 · 2026-12-30 23:10 CST
+## 历史暂停交接 · 2026-12-30 23:10 CST
+
+以下保留暂停时的记录。当时待执行的测试和构建结果见上文。
 
 按用户要求停止本轮后续测试、构建和发布。当前 HEAD 仍为 `1787710`（v0.7.6）。v0.7.7 未提交、未打标签、未推送。保存了已暂存的诊断重连改动和后来加入的桌面 Jog 改动。交接时工作区包含暂存、未暂存和新文件，续做前先检查 `git status -sb` 及 `git diff HEAD`，避免遗漏桌面端增量。
 
