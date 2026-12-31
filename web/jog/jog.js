@@ -59,7 +59,16 @@ const strings={
  trackStopped:['两轴跟踪零速已回执。请核实停转，等待复测。','Zero replies received. Verify stop and wait for the recheck.'],
  trackDone:['复测完成','Recheck complete'],trackReview:['请核对方向和停转，填写现场观察并导出日志。','Check direction and stop, record observations and export.'],
  trackFault:['测试锁定','Test locked'],recheck_failed:['复测缺失或计数变化。核实停转，异常立即断电。','Missing or changed readings. Check stop. Cut power if unsafe.'],
- trackUnconfirmed:['回执不全。立即核实停转，必要时物理断电。','Missing replies. Verify stop now. Cut power if needed.'],
+ trackUnconfirmed:['停止未确认，请立即物理断电。禁止继续运动。','Stop unconfirmed. Disconnect mount power immediately. Further motion is blocked.'],
+ stopRequested:['正在发送停止指令','Sending stop commands'],
+ stopAwait:['等待双轴 ACK','Waiting for both zero ACKs'],
+ equivalent_zero_ack:['收到等价零速率 ACK','Equivalent zero ACK received'],
+ zero_ack_ambiguous:['零速 ACK 归属不明','Zero ACK attribution ambiguous'],
+ encoder_verification_pending:['正在验证编码器静止','Verifying encoder stationarity'],
+ encoder_stationary_verified:['编码器静止已验证','Encoder stationary verified'],
+ encoder_motion_detected:['检测到编码器变化','Encoder motion detected'],
+ stop_unconfirmed:['停止未确认','Stop unconfirmed'],
+ stopProgress:['停止验证','Stop verification'],
  trackVersion:['固件复核失败，跟踪未启动。','MC recheck failed. Tracking did not start.'],
  trackBaseline:['初始位置读取失败，跟踪未启动。','Baseline failed. Tracking did not start.'],
  trackMismatch:['固件不匹配，跟踪未启动。','MC mismatch. Tracking did not start.'],
@@ -310,9 +319,9 @@ function siderealStatus(phase){
  case 'ready':return ['trackReady','trackGo']
  case 'starting':return ['trackStarting','checkingInfo']
  case 'tracking':return ['trackingNow','trackWatch']
- case 'stopping':return ['stopping','ending']
- case 'measuring':case 'observing':case 'sampling':return [phase,'trackStopped']
- case 'fault':return ['trackFault',state.reason==='start_timeout'?'start_timeout':state.reason==='sample_failed'?'sample_failed':state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
+ case 'stopping':return ['stopping',state.result?.stopAxes?.every(axis=>axis.writtenAt)?'stopAwait':'stopRequested']
+ case 'measuring':case 'observing':case 'sampling':return [phase,'encoder_verification_pending']
+ case 'fault':return ['trackFault',state.powerCycleRequired?'trackUnconfirmed':state.reason==='start_timeout'?'start_timeout':state.reason==='sample_failed'?'sample_failed':state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
  case 'done':return ['trackDone',state.reason==='lease'?'lease':'trackReview']
  default:{
   if(!sameMode() || !state.reason)return ['locked','trackIdle']
@@ -338,13 +347,21 @@ function paintSidereal(phase){
  if(phase==='locked' && !state.reason)$('note').textContent=t('stageInfo')
  $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
  const current=sameMode()?state:null
+ const verification=current?.stopVerification
+ const checks=verification?.checks??[]
+ const points=checks.at(-1)?.axes
  for(const [i,id] of ['ra','dec'].entries()){
   const version=current?.versions[i]
   const result=current?.result
   let ack=''
-  if(result?.zeroAt)ack=t(result[id+'ZeroAck']?'ack':'lost')
+  if(result?.zeroAt){
+   const ackStatus=result.stopAxes?.[i]?.ackStatus
+   ack=ackStatus==='equivalent_zero_ack'||ackStatus==='zero_ack_ambiguous'?t(ackStatus):
+    result[id+'ZeroAck']?t('ack'):phase==='stopping'?'':t('lost')
+  }
   else if(current?.trackingZeroAttempted[i])ack=t(current.trackingZeroAck[i]?'pre':'lost')
-  $(id).textContent=[version||'—',ack].filter(Boolean).join(' · ')
+  const count=points?.[i]?.count
+  $(id).textContent=[version||'—',ack,count==null?'':t('count24')+' '+count].filter(Boolean).join(' · ')
  }
  function pair(changes){
   return ['RA','DEC'].map((axis,i)=>{
@@ -354,6 +371,12 @@ function paintSidereal(phase){
  }
  $('runCounts').textContent=pair(current?.changes)
  $('driftCounts').textContent=pair(current?.postChanges)
+ const completed=checks.filter(check=>check.axes.every(axis=>axis?.count!=null)).length
+ const status=verification?.status
+ $('trackRate').hidden=!!status
+ $('stopVerifyRow').hidden=!status
+ const verificationLabel=status && strings[status]?t(status):status?t('stop_unconfirmed'):''
+ $('stopChecks').textContent=status?[verificationLabel,completed+'/'+verification.total].join(' · '):'—'
  const estimate=current?.estimatedRaArcsecPerSec
  $('estimate').textContent=estimate==null?'—':estimate.toFixed(3)+'″/s'
 }

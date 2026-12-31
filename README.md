@@ -1,6 +1,6 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.7
+# AstroController v0.7.8
 
 Stationary diagnostics can reconnect after a lost or invalid reply. A fresh connection verifies RA and DEC before repeating the interrupted read. The report records connection generations and recovery attempts. Up to 3000 rounds are available. Follow the [field steps](docs/ANDROID.md) for stop verification.
 
@@ -42,9 +42,9 @@ Use the verified CG-5 and SkyPortal setup with both axes stationary and tracking
 1. Tap **Sidereal → Prepare test**. Confirm the checklist for one run. Jog checks both MCs for 5.07, clears both tracking rates and reads the initial positions.
 2. Within [15 seconds](docs/jog-sidereal-ready.png), tap **Start tracking** or press **A**. The app rechecks RA and requests one fixed positive RA rate. DEC stays at zero. Watch the mount during the [countdown](docs/sidereal-072.png).
 3. Tap **STOP** or press **B** at any time. Jog requests both zeros automatically just before the selected limit. A connection failure can leave tracking active. **Cut power immediately if motion is unexpected or stopping is uncertain.**
-4. After both zero replies, Jog reads both axes and repeats the readings five seconds later. Record what you saw and share the [report](docs/jog-sidereal-report.png) ending in `_sidereal_north.txt`. The rate estimate uses RA travel divided by the command interval. These screenshots show simulated data.
+4. After trustworthy zero replies, Jog reads both axes and checks them again at roughly 1, 3, 5 and 10 seconds. Keep physical power cutoff within reach during verification. Record what you saw and share the [report](docs/jog-sidereal-report.png) ending in `_sidereal_north.txt`. The rate estimate uses RA travel divided by the command interval. These screenshots show simulated data.
 
-[Field steps](docs/ANDROID.md#北半球恒星短测) · [Acceptance criteria](docs/ACCEPTANCE.md)
+[Field steps](docs/ANDROID.md#北半球恒星短测) · [Stop verification](docs/SAFE_STOP_VERIFICATION.md) · [Acceptance criteria](docs/ACCEPTANCE.md)
 
 ## Tracking zero and report access
 
@@ -58,7 +58,7 @@ On v0.6.7, the stationary CG-5 returned both tracking-zero acknowledgements. All
 
 ## Real manual control
 
-1. Check for v0.7.7 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check for v0.7.8 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
 3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).

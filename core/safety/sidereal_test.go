@@ -31,8 +31,14 @@ func (d *siderealDevice) Position(ctx context.Context, axis mount.Axis) (uint32,
 		panic("bad sample order")
 	}
 	n, err := d.testJogDevice.Position(ctx, axis)
-	if n > 4 && d.fail != "drift" {
-		n -= 2
+	if n > 4 && d.fail != "drift" && d.fail != "wrap" {
+		n = 3 + uint32(axis)
+	}
+	if d.fail == "wrap" && axis == mount.RA && n >= 3 {
+		n = 0xffffff
+		if len(d.positions) > 4 {
+			n = 0
+		}
 	}
 	return n, err
 }
@@ -97,16 +103,17 @@ func TestSiderealInterlocks(t *testing.T) {
 		{"manual", "locked", 0, 2},
 		{"fresh", "locked", 0, 2},
 		{"released", "locked", 0, 2},
-		{"stop", "done", 1, 6},
-		{"limit", "done", 1, 6},
-		{"lease", "done", 1, 6},
-		{"interrupt", "done", 1, 6},
-		{"repeat", "done", 1, 6},
+		{"stop", "done", 1, 12},
+		{"limit", "done", 1, 12},
+		{"lease", "done", 1, 12},
+		{"interrupt", "done", 1, 12},
+		{"repeat", "done", 1, 12},
 		{"close", "fault", 1, 2},
 		{"lost_ack", "fault", 1, 2},
 		{"post", "fault", 1, 3},
-		{"drift", "fault", 1, 6},
-		{"sample_fault", "fault", 1, 6},
+		{"drift", "fault", 1, 5},
+		{"wrap", "fault", 1, 5},
+		{"sample_fault", "fault", 1, 12},
 		{"close_during_recheck", "fault", 1, 4},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -115,6 +122,15 @@ func TestSiderealInterlocks(t *testing.T) {
 			dev := &siderealDevice{testJogDevice: testJogDevice{fail: tc.mode, fresh: make(chan struct{})}}
 			s := NewJog(func() time.Time { return time.UnixMilli(clock.Load()) }, func(context.Context) (mount.JogDevice, error) { return dev, nil })
 			defer s.CloseJog()
+			var locked atomic.Bool
+			s.ConfigureDiagnostics(func(context.Context) (mount.DiagnosticProbe, error) {
+				t.Error("stop fault dialed a diagnostic connection")
+				return nil, context.Canceled
+			})
+			s.ConfigureJogInterlock(false, func(active bool) error {
+				locked.Store(active)
+				return nil
+			})
 			consent := siderealConsent(clock.Load())
 			if tc.mode == "sample_fault" {
 				consent.Seconds = 60
@@ -135,11 +151,7 @@ func TestSiderealInterlocks(t *testing.T) {
 				if tc.mode == "close_during_recheck" {
 					s.CloseJog()
 				} else {
-					clock.Add(4999)
-					if s.JogStatus().RemainingMS != 1 {
-						t.Fatal("early recheck")
-					}
-					clock.Add(1)
+					advanceStopChecks(t, s, &clock, tc.reads > 5)
 				}
 			}
 			waitJog(t, s, tc.phase)
@@ -153,6 +165,21 @@ func TestSiderealInterlocks(t *testing.T) {
 			if tc.mode == "sample_fault" && st.Reason != "sample_failed" {
 				t.Fatal(st.Reason)
 			}
+			if tc.mode == "wrap" && (st.StopVerification.Status != "encoder_motion_detected" || *st.StopVerification.Checks[1].Axes[0].DeltaCounts != 1) {
+				t.Fatal(st.StopVerification)
+			}
+			switch tc.mode {
+			case "close", "lost_ack", "post", "drift", "wrap", "close_during_recheck":
+				if !locked.Load() || !st.PowerCycleRequired {
+					t.Fatal("stop fault was not persisted", st)
+				}
+				input := JogInput{Action: "diagnose", Seq: 1, Generation: st.Generation, SentAt: clock.Load(),
+					Stationary: true, Exclusive: true, TrackingOff: true,
+					DiagnosticOptions: DiagnosticOptions{Rounds: 100, Interval: 1000, Axes: "both"}}
+				if s.JogInput(input) == nil || !s.JogStatus().PowerCycleRequired {
+					t.Fatal("diagnostic access cleared the stop interlock")
+				}
+			}
 			if tc.phase == "fault" {
 				in := siderealConsent(clock.Load())
 				in.Generation = st.Generation
@@ -161,6 +188,26 @@ func TestSiderealInterlocks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func advanceStopChecks(t *testing.T, s *Supervisor, clock *atomic.Int64, all bool) {
+	t.Helper()
+	elapsed := int64(0)
+	for _, target := range []int64{1000, 3000, 5000, 10000} {
+		waitJog(t, s, "observing")
+		clock.Add(target - elapsed - 1)
+		if s.JogStatus().RemainingMS != 1 {
+			t.Fatal("early recheck", target)
+		}
+		clock.Add(1)
+		s.mu.Lock()
+		s.expireJogLocked(s.now())
+		s.mu.Unlock()
+		if !all {
+			return
+		}
+		elapsed = target
 	}
 }
 
@@ -239,9 +286,19 @@ func TestExtendedTrackingDeadlines(t *testing.T) {
 		}
 		waitJog(t, s, "ready")
 		driveSidereal(t, s, &clock, dev)
-		waitJog(t, s, "observing")
-		clock.Add(5000)
+		advanceStopChecks(t, s, &clock, true)
 		waitJog(t, s, "done")
+		verification := s.JogStatus().StopVerification
+		if verification == nil || verification.Status != "encoder_stationary_verified" || len(verification.Checks) != 5 || verification.ElapsedMS != 10000 {
+			t.Fatal(verification)
+		}
+		for i, check := range verification.Checks {
+			for _, axis := range check.Axes {
+				if axis == nil || axis.Count == nil || (i > 0 && (axis.DeltaCounts == nil || *axis.DeltaCounts != 0 || axis.IntervalMS != check.TargetMS)) {
+					t.Fatal(i, check)
+				}
+			}
+		}
 		if st := s.JogStatus(); st.Reason != "limit" || st.Seconds != seconds || st.Motion != "UNKNOWN" {
 			t.Fatal(st)
 		}

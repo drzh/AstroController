@@ -15,7 +15,7 @@ type sampleReply struct {
 	cause  string
 }
 
-func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply {
+func readSample(r *bufio.Reader, req []byte, start, sent time.Time, book *Book) sampleReply {
 	echo, err := protocol.ReadStrict(r)
 	if err != nil {
 		return sampleReply{cause: readFailure(err, "POSITION")}
@@ -24,6 +24,7 @@ func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply 
 	if err != nil || !bytes.Equal(raw, req) {
 		return sampleReply{cause: "unexpected_position_echo"}
 	}
+	book.receive(book.generation, echo, time.Now())
 	f, err := protocol.ReadStrict(r)
 	now := time.Now()
 	if err != nil {
@@ -32,6 +33,7 @@ func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply 
 	if f.From != req[3] || f.To != protocol.App || f.Command != protocol.Position || len(f.Data) != 3 {
 		return sampleReply{cause: "unexpected_position_reply"}
 	}
+	book.receive(book.generation, f, now)
 	axis := "RA"
 	if f.From == protocol.DEC {
 		axis = "DEC"
@@ -42,7 +44,7 @@ func readSample(r *bufio.Reader, req []byte, start, sent time.Time) sampleReply 
 
 // Watch the idle socket for unsolicited bytes and EOF between sample pairs.
 // The single writer can issue RA zero while a position read is still pending.
-func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult, progress func(mount.JogResult)) <-chan sampleReply {
+func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult, progress func(mount.JogResult), book *Book) <-chan sampleReply {
 	samples := make([]mount.TrackingSample, 0, 2*int((limit+time.Second)/(5*time.Second)))
 	out.Samples = &samples
 	end := start.Add(limit)
@@ -92,13 +94,15 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 				return nil
 			default:
 			}
+			position := book.send(req, sent, r.Buffered())
 			if !writeJogBefore(c, req, end) {
 				out.TimeoutReason = "position_write_failed"
 				out.SampleFault = true
 				return nil
 			}
+			position.written = true
 			done := make(chan sampleReply, 1)
-			go func() { done <- readSample(r, req, start, sent) }()
+			go func() { done <- readSample(r, req, start, sent, book) }()
 			select {
 			case <-stop:
 				return done

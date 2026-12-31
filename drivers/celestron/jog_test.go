@@ -221,7 +221,7 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 			switch mode {
 			case "stop_pending", "coalesced_late":
 				// The captured position pair and zero pair can arrive in one read.
-				// An ACK without a matching echo and repeated position pairs are ignored.
+				// An unpaired ACK makes attribution unsafe, even with a later pair.
 				reply("3b0410200601c5" + positionPair + positionPair + raPair)
 			case "late_dec_150514":
 				reply("3b03201101cb3b06112001290efd94" + raPair)
@@ -234,18 +234,20 @@ func TestTrackingSampleStopPriority(t *testing.T) {
 			} else {
 				reply(decPair)
 			}
-			if mode == "ra_retry" || mode == "ra_lost" {
+			unconfirmedRA := mode == "ra_retry" || mode == "ra_lost" || mode == "stop_pending" ||
+				mode == "coalesced_late" || mode == "late_ra_during_dec"
+			if unconfirmedRA {
 				read(ra)
 				if mode == "ra_retry" {
 					reply(raPair)
 				}
 			}
 			out := <-result
-			if out.RA != (mode != "ra_lost" && mode != "ra_retry") || !out.DEC || out.SampleFault != (mode != "stop_pending") {
+			if out.RA == unconfirmedRA || !out.DEC || out.SampleFault != (mode != "stop_pending") {
 				t.Fatal(out)
 			}
 			want := 1
-			if mode == "ra_retry" || mode == "ra_lost" {
+			if unconfirmedRA {
 				want = 2
 			}
 			if out.ZeroAttempts != [2]int{want, 1} {

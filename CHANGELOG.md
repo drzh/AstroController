@@ -1,5 +1,11 @@
 # AstroController
 
+## v0.7.8 · 2026-12-31
+
+- Bound tracking shutdown to a separate three-second stop window. Attribute eligible identical zero retries as one axis-level ACK and lock out ambiguous stops.
+- Verify both encoders immediately after trusted zeros and around 1, 3, 5 and 10 seconds. Export each checkpoint and show progress in the shared Jog interface.
+- Test the two reported v0.7.7 stops with synthetic replay on the development host. See [the release report](docs/RELEASE-0.7.8.md).
+
 ## v0.7.7 · 2026-12-30
 
 - Windows、Linux 新增 `--jog`，与 Android 复用界面、输入约束和停机状态机。桌面连接绑定到指定的 SkyPortal Wi-Fi 网卡。

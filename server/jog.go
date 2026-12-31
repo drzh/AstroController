@@ -93,6 +93,7 @@ func (s *Server) InterruptJog() {
 }
 
 type jogReport struct {
+	StopStatus string `json:"stopStatus,omitempty"`
 	*celestron.Book
 	FaultReason        string                       `json:"faultReason,omitempty"`
 	Source             string                       `json:"source"`
@@ -129,6 +130,7 @@ func describeJog(st safety.JogState) jogReport {
 		}
 	}
 	if st.Sidereal {
+		report.StopStatus = siderealStopStatus(st)
 		if st.Trace != nil {
 			report.Book = celestron.Audit(st.TransactionGeneration, *st.Trace)
 			if st.Result.TimeoutReason != "" {
@@ -136,7 +138,7 @@ func describeJog(st safety.JogState) jogReport {
 			}
 			if st.Phase == "fault" {
 				report.FaultReason = st.Reason
-				if report.Book.Ambiguous > 0 {
+				if report.StopStatus == "zero_ack_ambiguous" {
 					report.FaultReason = "ambiguous_ack"
 				}
 			}
@@ -181,6 +183,33 @@ func describeJog(st safety.JogState) jogReport {
 		}
 	}
 	return report
+}
+
+func siderealStopStatus(st safety.JogState) string {
+	axes := st.Result.StopAxes
+	for _, axis := range axes {
+		if axis.AckStatus == "zero_ack_ambiguous" {
+			return "zero_ack_ambiguous"
+		}
+	}
+	if st.Result.StartAck && st.Result.RA && st.Result.DEC {
+		for _, axis := range axes {
+			if axis.AckStatus == "equivalent_zero_ack" {
+				return "equivalent_zero_ack"
+			}
+		}
+		return "zero_ack_confirmed"
+	}
+	if st.Phase == "fault" && st.Result.Attempted {
+		return "stop_unconfirmed"
+	}
+	if axes[0].WrittenAt != 0 && axes[1].WrittenAt != 0 {
+		return "zero_commands_written"
+	}
+	if st.StopRequestedAt != 0 && st.Result.Attempted {
+		return "stop_requested"
+	}
+	return ""
 }
 
 func jogDelta(first, last *mount.JogPosition) *celestron.PositionChange {

@@ -57,25 +57,38 @@ type JogDevice interface {
 	Close()
 }
 
+// AxisStop records socket writes separately from the attribution of replies.
+type AxisStop struct {
+	WrittenAt int64  `json:"writtenAt,omitempty"`
+	EchoAt    int64  `json:"echoAt,omitempty"`
+	AckAt     int64  `json:"ackAt,omitempty"`
+	AckStatus string `json:"ackStatus,omitempty"`
+}
+
 type JogResult struct {
-	StopLatencyMS     int64             `json:"stopLatencyMs,omitempty"`
-	TimeoutReason     string            `json:"timeoutReason,omitempty"`
-	FirstStopTxAt     int64             `json:"firstStopTxAt,omitempty"`
-	ZeroAttempts      [2]int            `json:"zeroAttempts"`
-	Samples           *[]TrackingSample `json:"trackingSamples,omitempty"`
-	SampleFault       bool              `json:"sampleFault,omitempty"`
-	StartAckMS        int64             `json:"startAckAt,omitempty"`
-	RAZeroAckMS       int64             `json:"raZeroAckAt,omitempty"`
-	DECZeroMS         int64             `json:"decZeroAt,omitempty"`
-	DECZeroAckMS      int64             `json:"decZeroAckAt,omitempty"`
-	CommandIntervalMS int64             `json:"commandIntervalMs"`
-	Attempted         bool              `json:"attempted"`
-	StartAck          bool              `json:"startAck"`
-	RA                bool              `json:"raZeroAck"`
-	DEC               bool              `json:"decZeroAck"`
-	StartMS           int64             `json:"startAt,omitempty"`
-	ZeroMS            int64             `json:"zeroAt,omitempty"`
-	EndMS             int64             `json:"endAt,omitempty"`
+	StopAxes                [2]AxisStop       `json:"stopAxes"`
+	StopDeadlineAt          int64             `json:"stopDeadlineAt,omitempty"`
+	ZeroConfirmedAt         int64             `json:"zeroConfirmedAt,omitempty"`
+	StopConfirmationMS      int64             `json:"stopConfirmationMs,omitempty"`
+	PositionStreamUncertain bool              `json:"positionStreamUncertain,omitempty"`
+	StopLatencyMS           int64             `json:"stopLatencyMs,omitempty"`
+	TimeoutReason           string            `json:"timeoutReason,omitempty"`
+	FirstStopTxAt           int64             `json:"firstStopTxAt,omitempty"`
+	ZeroAttempts            [2]int            `json:"zeroAttempts"`
+	Samples                 *[]TrackingSample `json:"trackingSamples,omitempty"`
+	SampleFault             bool              `json:"sampleFault,omitempty"`
+	StartAckMS              int64             `json:"startAckAt,omitempty"`
+	RAZeroAckMS             int64             `json:"raZeroAckAt,omitempty"`
+	DECZeroMS               int64             `json:"decZeroAt,omitempty"`
+	DECZeroAckMS            int64             `json:"decZeroAckAt,omitempty"`
+	CommandIntervalMS       int64             `json:"commandIntervalMs"`
+	Attempted               bool              `json:"attempted"`
+	StartAck                bool              `json:"startAck"`
+	RA                      bool              `json:"raZeroAck"`
+	DEC                     bool              `json:"decZeroAck"`
+	StartMS                 int64             `json:"startAt,omitempty"`
+	ZeroMS                  int64             `json:"zeroAt,omitempty"`
+	EndMS                   int64             `json:"endAt,omitempty"`
 }
 
 // Profile names are the only selectable input. No raw register writes.

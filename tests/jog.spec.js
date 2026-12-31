@@ -360,7 +360,7 @@ test('Northern sidereal test needs a fresh start, stops on B and measures both a
  await native(2)
  await native(0)
  await status('observing')
- await status('done',8000)
+ await status('done',13000)
  await expect(by('runCounts')).toContainText('RA +5 · DEC 0')
  await expect(by('driftCounts')).toContainText('RA 0 · DEC 0')
  await by('report').tap()
@@ -368,25 +368,30 @@ test('Northern sidereal test needs a fresh start, stops on B and measures both a
  await by('stopped').selectOption('observed_stop')
  await expect(by('share')).toBeVisible()
  const raw=await by('log').textContent()
- expect(raw.length).toBeLessThan(16384)
+ expect(raw.length).toBeLessThan(524288)
  const log=JSON.parse(raw)
  expect(log.scenario).toBe('sidereal_north')
  expect(log.motion).toBe('UNKNOWN')
  expect(log.observation).toEqual({movement:'observed',stop:'observed_stop'})
  expect(log.preflightTrackingZero).toEqual({attempted:[true,true],ack:[true,true]})
  expect(log.result).toMatchObject({attempted:true,startAck:true,raZeroAck:true,decZeroAck:true})
- expect(log.trace).toHaveLength(48)
+ expect(log.trace).toHaveLength(66)
  expect(log.trace.filter(f=>f.direction==='tx').map(f=>f.hex)).toEqual([
   '3b032010fecf','3b032011fece','3b06201006000000c4','3b06201107000000c2',
   '3b03201001cc','3b03201101cb','3b032010fecf','3b06201006003bb7d2','3b03201001cc','3b03201101cb',
   '3b06201006000000c4','3b06201107000000c2','3b03201001cc','3b03201101cb',
-  '3b03201001cc','3b03201101cb'
+  '3b03201001cc','3b03201101cb','3b03201001cc','3b03201101cb',
+  '3b03201001cc','3b03201101cb','3b03201001cc','3b03201101cb'
  ])
  expect(log.result.commandIntervalMs).toBeGreaterThanOrEqual(750)
  expect(log.targetArcsecPerSec).toBeCloseTo(15.041067,6)
  expect(log.estimatedRaArcsecPerSec).toBeCloseTo(log.changes[0].deltaArcsec*1000/log.result.commandIntervalMs,6)
  expect(log.postChanges.map(x=>x.deltaCounts)).toEqual([0,0])
- expect(log.postChanges[0].intervalMs).toBeGreaterThanOrEqual(5000)
+ expect(log.postChanges[0].intervalMs).toBeGreaterThanOrEqual(10000)
+ expect(log.stopVerification.status).toBe('encoder_stationary_verified')
+ expect(log.stopVerification.checks.map(check=>check.targetMs)).toEqual([0,1000,3000,5000,10000])
+ expect(log.stopVerification.checks.every(check=>check.axes.every(axis=>axis.count!=null))).toBe(true)
+ await expect(by('stopChecks')).toContainText('5/5')
  await expect(by('driftLabel')).toBeVisible()
  await by('close').tap()
  await expect(by('startTrack')).toBeDisabled()
@@ -419,12 +424,12 @@ for(const mode of ['lost_tracking_stop','tracking_drift']){
   const log=JSON.parse(await by('log').textContent())
   expect(log.result.attempted).toBe(true)
   expect(log.reason).toBe(mode==='tracking_drift'?'recheck_failed':'unconfirmed')
-  if(mode==='tracking_drift')expect(log.postChanges[0].deltaCounts).toBe(2)
+  if(mode==='tracking_drift')expect(log.stopVerification.checks[1].axes[0].deltaCounts).toBe(2)
   else expect(log.after).toEqual([null,null])
  })
 }
 
-test('Northern sidereal test clears rates at the foreground time limit and rechecks after 5 s',async({page},info)=>{
+test('Northern sidereal test clears rates at the foreground time limit and verifies five stationary checkpoints',async({page},info)=>{
  test.setTimeout(52000)
  const {by,status,errors}=await openJog(page,info,'timed_sidereal')
  await armSidereal(page,by,status)
@@ -432,7 +437,7 @@ test('Northern sidereal test clears rates at the foreground time limit and reche
  await by('startTrack').tap()
  await status('tracking')
  await status('observing',33000)
- await status('done',8000)
+ await status('done',13000)
  await by('report').tap()
  const log=JSON.parse(await by('log').textContent())
  expect(log.reason).toBe('limit')
@@ -444,7 +449,7 @@ test('Northern sidereal test clears rates at the foreground time limit and reche
  expect(log.changes[1].deltaCounts).toBe(0)
  expect(log.postChanges.map(p=>p.deltaCounts)).toEqual([0,0])
  expect(log.postChanges.every(p=>p.intervalMs>=5000)).toBe(true)
- expect(log.trace).toHaveLength(78)
+ expect(log.trace).toHaveLength(96)
  expect(log.sampleCount).toBe(5)
  expect(log.observation).toEqual({movement:'unknown',stop:'unknown'})
  await page.screenshot({path:'test-results/jog-sidereal-report.png'})
@@ -614,7 +619,7 @@ test('60 second supervised stage samples through wrap then stops and rechecks',a
  await by('startTrack').tap()
  await status('tracking')
  await status('observing',63000)
- await status('done',8500)
+ await status('done',13000)
  await by('report').tap()
  const log=JSON.parse(await by('log').textContent())
  expect(log.reason).toBe('limit')
@@ -627,7 +632,7 @@ test('60 second supervised stage samples through wrap then stops and rechecks',a
  expect(log.result.startAckAt).toBeGreaterThanOrEqual(log.result.startAt)
  expect(log.result.decZeroAckAt).toBeGreaterThanOrEqual(log.result.raZeroAckAt)
  expect(log.postChanges.map(p=>p.deltaCounts)).toEqual([0,0])
- expect(log.trace).toHaveLength(114)
+ expect(log.trace).toHaveLength(132)
  expect(log.motion).toBe('UNKNOWN')
  expect(errors).toEqual([])
  await page.screenshot({path:'test-results/stage60.png'})
@@ -653,10 +658,12 @@ test('lost in-motion sample stops both axes and blocks another trial',async({pag
  expect(log.firstStopTxAt).toBe(log.trace.filter(f=>f.direction==='tx' && f.hex==='3b06201006000000c4')[1].at)
  expect(log.firstStopTxAt).toBeLessThanOrEqual(log.raZeroAckAt)
  expect(log.raZeroAckAt).toBeLessThanOrEqual(log.decZeroAckAt)
- expect(log.stopVerificationCompletedAt-log.decZeroAckAt).toBeGreaterThanOrEqual(5000)
+ expect(log.stopVerificationCompletedAt).toBeFalsy()
+ expect(log.stopVerification.status).toBe('unavailable')
+ expect(log.powerCycleRequired).toBe(true)
  expect(log.anomalyCount).toBeGreaterThan(0)
  expect(log.missingCount).toBeGreaterThan(0)
- expect(log.postChanges.map(p=>p.deltaCounts)).toEqual([0,0])
+ expect(log.postChanges).toEqual([null,null])
  expect(errors).toEqual([])
 })
 
@@ -668,7 +675,7 @@ test('B during an outstanding sample confirms both zeros after the late reply',a
  await page.waitForTimeout(550)
  await native(2)
  await native(0)
- await status('done',9000)
+ await status('done',13000)
  await by('report').tap()
  const log=JSON.parse(await by('log').textContent())
  expect(log.seconds).toBe(120)
@@ -714,7 +721,7 @@ async function armTrackingStage(by,status,seconds){
 }
 
 test('Experimental profiles lock at consent, A starts, B stops and comparison preserves both trials',async({page},info)=>{
- test.setTimeout(40000)
+ test.setTimeout(54000)
  const {by,status,native,errors}=await openJog(page,info,'timed_sidereal',{
   JOG_SIM_BIAS_ARCSEC_S:'-0.14',JOG_SIM_STARTUP_MS:'160',JOG_SIM_RTT_MS:'24',JOG_SIM_NOISE_ARCSEC:'0.02'
  })
@@ -741,7 +748,7 @@ test('Experimental profiles lock at consent, A starts, B stops and comparison pr
   if(word===15401)await expect(by('liveFit')).toContainText('n=3',{timeout:18000})
   await native(2)
   await native(0)
-  await status('done',9000)
+  await status('done',13000)
   await by('report').tap()
   const log=JSON.parse(await by('log').textContent())
   if(word===15401){
@@ -824,7 +831,7 @@ test('Foreground lease stops tracking while a long position read is outstanding'
  await page.waitForTimeout(650)
  await page.evaluate(()=>{window.pauseJogKeepalive=true})
  await status('observing',2500)
- await status('done',8000)
+ await status('done',13000)
  await by('report').tap()
  const log=JSON.parse(await by('log').textContent())
  expect(log.reason).toBe('lease')

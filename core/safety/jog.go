@@ -61,6 +61,7 @@ func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareI
 }
 
 type JogState struct {
+	StopVerification            *StopVerification     `json:"stopVerification,omitempty"`
 	TransactionGeneration       uint64                `json:"transactionGeneration,omitempty"`
 	Diagnostics                 *Diagnostics          `json:"diagnostics,omitempty"`
 	RateProfile                 string                `json:"rateProfile,omitempty"`
@@ -199,7 +200,7 @@ func (s *Supervisor) expireJogLocked(at time.Time) {
 	case "observing":
 		if !at.Before(s.limit) {
 			s.jog.state.Phase = "sampling"
-			close(s.jog.run.recheck)
+			s.jog.run.recheck <- struct{}{}
 		}
 	case "ready":
 		if !at.Before(s.limit) {
@@ -260,7 +261,7 @@ func (s *Supervisor) JogInput(in JogInput) error {
 	if validProfile && validStage && (manual || trackingZero || sidereal) && confirmed && in.Direction == "" && j.run == nil && j.state.Phase != "fault" {
 		ctx, cancel := context.WithCancel(context.Background())
 		run := &jogRun{
-			begin: make(chan struct{}), stop: make(chan struct{}), recheck: make(chan struct{}),
+			begin: make(chan struct{}), stop: make(chan struct{}), recheck: make(chan struct{}, 1),
 			done: make(chan struct{}), last: in.Seq, cancel: cancel,
 		}
 		j.state = JogState{TransactionGeneration: j.state.Generation + 1, Phase: "checking", RateProfile: in.RateProfile, Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
@@ -349,7 +350,8 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		defer s.mu.Unlock()
 		j := s.jog
 		if interlockSet {
-			unresolved := result.Attempted && (!result.RA || !result.DEC)
+			unresolved := result.Attempted && (!result.StartAck || !result.RA || !result.DEC ||
+				(sidereal && (result.TimeoutReason == "START_timeout" || !stationaryVerified(j.state))))
 			if !unresolved {
 				unresolved = j.setInterlock(false) != nil
 			}
@@ -378,10 +380,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		case result.Attempted && (!result.StartAck || !result.RA || !result.DEC):
 			j.state.Phase = "fault"
 			j.state.Reason = "unconfirmed"
-		case j.state.PowerCycleRequired:
-			j.state.Phase = "fault"
-			j.state.Reason = "unconfirmed"
-		case sidereal && result.Attempted && !stableRecheck(j.state):
+		case sidereal && result.Attempted && !stationaryVerified(j.state) && !result.SampleFault && result.TimeoutReason != "START_timeout":
 			j.state.Phase = "fault"
 			j.state.Reason = "recheck_failed"
 		case sidereal && result.TimeoutReason == "START_timeout":
@@ -390,6 +389,9 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		case result.SampleFault:
 			j.state.Phase = "fault"
 			j.state.Reason = "sample_failed"
+		case j.state.PowerCycleRequired:
+			j.state.Phase = "fault"
+			j.state.Reason = "unconfirmed"
 		case result.Attempted:
 			j.state.Phase = "done"
 		default:
@@ -534,7 +536,18 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		trial.Progress = func(snapshot mount.JogResult) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if s.jog.state.Phase == "tracking" {
+			if snapshot.ZeroMS != 0 && s.jog.state.Phase != "stopping" {
+				reason := "limit"
+				if snapshot.SampleFault {
+					reason = "sample_failed"
+				} else if snapshot.TimeoutReason == "START_timeout" {
+					reason = "start_timeout"
+				} else if snapshot.CommandIntervalMS < mount.SiderealLimit(seconds).Milliseconds() {
+					reason = "interrupt"
+				}
+				s.haltJogLocked(reason)
+			}
+			if s.jog.state.Phase == "tracking" || s.jog.state.Phase == "stopping" {
 				s.jog.state.Result = snapshot
 			}
 		}
@@ -573,7 +586,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	s.haltJogLocked(reason)
 	postBudget := 6 * time.Second
 	if sidereal {
-		postBudget = 18 * time.Second // Four 3 s reads and a 5 s wait.
+		postBudget = 46 * time.Second // Up to ten 3 s reads plus the observation window.
 	}
 	post, cancelPost := context.WithTimeout(context.Background(), postBudget)
 	defer cancelPost()
@@ -582,7 +595,11 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	s.jog.state.Result = result
 	s.mu.Unlock()
 	if sidereal {
-		s.sampleTrackingStop(post, run, dev)
+		if result.PositionStreamUncertain || result.TimeoutReason == "START_timeout" {
+			s.finishVerification("unavailable", s.now())
+			return
+		}
+		s.verifySiderealStop(post, run, dev)
 	} else {
 		s.readPositions(post, dev, afterZero, axis)
 	}

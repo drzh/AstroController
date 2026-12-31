@@ -13,26 +13,30 @@ const (
 	PositionTimeout = 3 * time.Second
 	RAStopTimeout   = 500 * time.Millisecond
 	DECStopTimeout  = 2 * time.Second
+	StopTimeout     = 3 * time.Second
 	WriteTimeout    = 120 * time.Millisecond
 	ReadOnlyTimeout = 3 * time.Second
 )
 
 type Transaction struct {
-	ID         int    `json:"transactionId"`
-	Generation uint64 `json:"transactionGeneration"`
-	Kind       string `json:"transactionType"`
-	Axis       string `json:"axis"`
-	Payload    string `json:"requestPayload"`
-	Command    byte   `json:"command"`
-	Tx         int64  `json:"txAt"`
-	Echo       int64  `json:"echoAt,omitempty"`
-	Ack        int64  `json:"ackAt,omitempty"`
-	Status     string `json:"transactionStatus"`
-	RTT        int64  `json:"rttMs,omitempty"`
-	sent       time.Time
-	raw        []byte
-	blocked    int
-	limit      time.Duration
+	ID            int    `json:"transactionId"`
+	Generation    uint64 `json:"transactionGeneration"`
+	Kind          string `json:"transactionType"`
+	Axis          string `json:"axis"`
+	Payload       string `json:"requestPayload"`
+	Command       byte   `json:"command"`
+	Tx            int64  `json:"txAt"`
+	Echo          int64  `json:"echoAt,omitempty"`
+	Ack           int64  `json:"ackAt,omitempty"`
+	Status        string `json:"transactionStatus"`
+	RTT           int64  `json:"rttMs,omitempty"`
+	sent          time.Time
+	raw           []byte
+	blocked       int
+	limit         time.Duration
+	written       bool
+	retryWithEcho bool
+	ackTime       time.Time
 }
 
 // One book per connection. Local sequence numbers do not travel on AUX.
@@ -52,6 +56,8 @@ type Book struct {
 	generation   uint64
 	start        *Transaction
 	conflict     [2]bool
+	equivalent   [2]time.Time
+	deadline     time.Time
 }
 
 func (b *Book) send(raw []byte, now time.Time, blocked int) *Transaction {
@@ -74,6 +80,11 @@ func (b *Book) send(raw []byte, now time.Time, blocked int) *Transaction {
 			t.Kind = "ZERO"
 			t.limit = DECStopTimeout
 			if b.start != nil {
+				for _, previous := range b.Attempts {
+					if previous.raw[3] == raw[3] && previous.written && previous.Echo != 0 && previous.Ack == 0 && bytes.Equal(previous.raw, raw) {
+						t.retryWithEcho = true
+					}
+				}
 				b.Attempts = append(b.Attempts, t)
 				if t.Axis == "RA" {
 					t.limit = RAStopTimeout
@@ -87,6 +98,10 @@ func (b *Book) send(raw []byte, now time.Time, blocked int) *Transaction {
 		} else {
 			t.Kind = "START"
 			t.limit = StartTimeout
+			if b.start != nil {
+				// A book must never attribute replies across multiple starts.
+				b.conflict = [2]bool{true, true}
+			}
 			b.start = t
 			b.StartTx = t.Tx
 		}
@@ -137,6 +152,10 @@ func (b *Book) receive(generation uint64, f protocol.Frame, now time.Time) {
 		}
 	}
 	if echo {
+		if !b.equivalent[i].IsZero() && f.Command == b.zeroCommand(i) {
+			b.Unmatched++
+			return
+		}
 		if candidate == nil {
 			b.Unmatched++
 			// Another nonzero echo during shutdown makes the following RA ACK unsafe.
@@ -164,7 +183,15 @@ func (b *Book) receive(generation uint64, f protocol.Frame, now time.Time) {
 		b.conflict[i] = true
 		return
 	}
+	if f.To == protocol.App && !b.equivalent[i].IsZero() && f.Command == b.zeroCommand(i) && bytes.Equal(f.Data, []byte{1}) {
+		b.Unmatched++ // A second ACK cannot confirm an independent transaction.
+		return
+	}
 	if f.To != protocol.App || candidate == nil {
+		if len(b.Attempts) > 0 && f.To == protocol.App && f.Command == b.zeroCommand(i) && bytes.Equal(f.Data, []byte{1}) {
+			b.conflict[i] = true // An unpaired ACK may belong to an older exchange.
+			b.Ambiguous++
+		}
 		b.Unmatched++
 		return
 	}
@@ -187,6 +214,9 @@ func (b *Book) receive(generation uint64, f protocol.Frame, now time.Time) {
 		// A complete ordered START pair may arrive after ZERO TX. Once a
 		// second echo precedes the first ACK there is no wire-level identity.
 		if pending > 1 {
+			if b.equivalentZero(i, f.Command, now) {
+				return
+			}
 			for _, t := range b.Transactions {
 				if t != candidate && t.Ack == 0 && t.Command == f.Command && t.raw[3] == axis && t.Status != "write_failed" && (t.Echo != 0 || (t.Kind == "START" && candidate.Kind == "ZERO")) {
 					b.conflict[i] = true
@@ -200,6 +230,7 @@ func (b *Book) receive(generation uint64, f protocol.Frame, now time.Time) {
 		}
 	}
 	candidate.Ack = now.UnixMilli()
+	candidate.ackTime = now
 	elapsed := now.Sub(candidate.sent)
 	candidate.RTT = elapsed.Milliseconds()
 	candidate.Status = "ack"
@@ -210,12 +241,54 @@ func (b *Book) receive(generation uint64, f protocol.Frame, now time.Time) {
 	}
 }
 
+func (b *Book) zeroCommand(i int) byte {
+	return 0x06 + byte(i)
+}
+
+// An echo seen before a retry anchors the set on this stream. Two unseen
+// requests, an uncertain START or any unsolicited traffic leave a plausible
+// alternative source. Keep the ACK at axis level, without assigning it to
+// either write, even when another identical ACK follows.
+func (b *Book) equivalentZero(i int, command byte, now time.Time) bool {
+	if b.start == nil || b.start.Status != "ack" || b.conflict[i] || b.Unmatched != 0 ||
+		command != b.zeroCommand(i) {
+		return false
+	}
+	var candidates []*Transaction
+	for _, t := range b.Transactions {
+		if t.raw[3] != protocol.RA+byte(i) || t.Command != command || t.Ack != 0 {
+			continue
+		}
+		if t.Kind != "ZERO" || t.Payload != "000000" || !t.written ||
+			t.ID <= b.start.ID || t.blocked > 0 || t.Status != "pending" {
+			return false
+		}
+		candidates = append(candidates, t)
+	}
+	if len(candidates) != 2 || !candidates[1].retryWithEcho {
+		return false
+	}
+	b.equivalent[i] = now
+	status := "equivalent_zero_ack"
+	if !b.deadline.IsZero() && !now.Before(b.deadline) {
+		status = "equivalent_zero_ack_late"
+		b.Late++
+	}
+	for _, t := range candidates {
+		t.Status = status
+	}
+	return true
+}
+
 func (b *Book) confirmed(i int) bool {
 	if b.conflict[i] {
 		return false
 	}
+	if !b.equivalent[i].IsZero() {
+		return b.deadline.IsZero() || b.equivalent[i].Before(b.deadline)
+	}
 	for _, t := range b.Attempts {
-		if t.raw[3] == protocol.RA+byte(i) && t.Ack != 0 {
+		if t.raw[3] == protocol.RA+byte(i) && t.Ack != 0 && (b.deadline.IsZero() || t.ackTime.Before(b.deadline)) {
 			return true
 		}
 	}
@@ -243,7 +316,7 @@ func Audit(generation uint64, trace []mount.JogFrame) *Book {
 			now = time.UnixMilli(v.At)
 		}
 		if v.Direction == "tx" {
-			b.send(raw, now, 0)
+			b.send(raw, now, 0).written = true
 		} else {
 			b.receive(generation, protocol.Frame{From: raw[2], To: raw[3], Command: raw[4], Data: raw[5 : len(raw)-1]}, now)
 		}
