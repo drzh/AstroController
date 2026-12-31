@@ -1,8 +1,8 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.5
+# AstroController v0.7.6
 
-**Field validation pending.** With both axes stationary and tracking off, tap **Link → Communication Diagnostics**. Start with 100 rounds, RA + DEC, 1000 ms. Press A to query, B to cancel reads, then share JSON and CSV. No motion commands are sent. Unexpected movement or uncertain stopping requires immediate physical power-off. [Diagnostic guide](docs/COMMUNICATION_DIAGNOSTICS.md) · [ACK handling](docs/AUX_TRANSACTION_MODEL.md) · [Timing sensitivity](docs/TRACKING_CALIBRATION.md)
+**Field validation pending.** With both axes stationary and tracking off, tap **Link → Communication Diagnostics**. Start with 100 rounds, RA + DEC, 1000 ms intervals and the default 3000 ms read deadline. Press A to query, B to cancel reads, then share JSON and CSV. The diagnostic issues position queries only. Its 800, 1500, 3000 and 5000 ms choices apply only to stationary diagnostics. Motion sampling is limited to 3000 ms and is cancelled on stop, lease expiry or the trial deadline. Unexpected movement or uncertain stopping requires immediate physical power-off. [Windows probe and capture guide](docs/SKYPORTAL_TCP_LATENCY.md) · [Diagnostic guide](docs/COMMUNICATION_DIAGNOSTICS.md) · [ACK handling](docs/AUX_TRANSACTION_MODEL.md) · [Timing sensitivity](docs/TRACKING_CALIBRATION.md)
 
 Choose hemisphere and sidereal, solar, mean lunar or custom rate (0.1–2× sidereal) in **Lab**. Save preferences explicitly. Press A to start and B to stop. After the recheck, hold L2 then press a direction to jog. AUX values are offline estimates. See the [release report](docs/RELEASE-0.7.1.md).
 
@@ -56,7 +56,7 @@ On v0.6.7, the stationary CG-5 returned both tracking-zero acknowledgements. All
 
 ## Real manual control on Android
 
-1. Check for v0.7.5 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check for v0.7.6 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
 3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).

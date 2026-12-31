@@ -13,7 +13,7 @@ import (
 
 // The extra observation window is exclusive to passive diagnostics. Only
 // one position query is outstanding. On missing replies discard the stream.
-func ProbePosition(ctx context.Context, c net.Conn, axis mount.Axis) (row mount.ProbeRow) {
+func ProbePosition(ctx context.Context, c net.Conn, axis mount.Axis, limit time.Duration) (row mount.ProbeRow) {
 	row.Status = "invalid"
 	if ctx.Err() != nil || (axis != mount.RA && axis != mount.DEC) {
 		return
@@ -27,6 +27,7 @@ func ProbePosition(ctx context.Context, c net.Conn, axis mount.Axis) (row mount.
 	cancel := context.AfterFunc(ctx, func() { c.Close() })
 	defer cancel()
 	start := time.Now()
+	row.Sent = start
 	row.TxAt = start.UnixMilli()
 	defer func() {
 		if row.RXAt == 0 {
@@ -41,17 +42,24 @@ func ProbePosition(ctx context.Context, c net.Conn, axis mount.Axis) (row mount.
 		return
 	}
 	row.Tx = hex.EncodeToString(req)
-	if c.SetReadDeadline(start.Add(PositionTimeout+DiagnosticLateWindow)) != nil {
+	if c.SetReadDeadline(start.Add(limit)) != nil {
 		row.Status = "tcp_disconnected"
 		return
 	}
 	r := bufio.NewReaderSize(c, 64)
+	defer func() {
+		if r.Buffered() > 0 {
+			data, _ := r.Peek(r.Buffered())
+			row.Remainder = hex.EncodeToString(data)
+		}
+	}()
 	for n := 0; n < 2; n++ {
 		f, err := protocol.ReadStrict(r)
 		now := time.Now()
-		row.Timeout = now.Sub(start) >= PositionTimeout
+		row.Timeout = now.Sub(start) >= mount.DiagnosticLateMS*time.Millisecond
 		if err != nil {
 			row.Status = readFailure(err, "POSITION")
+			row.Error = err.Error()
 			if e, ok := err.(net.Error); ok && e.Timeout() {
 				row.Status = "timeout"
 				row.Timeout = true
@@ -62,6 +70,7 @@ func ProbePosition(ctx context.Context, c net.Conn, axis mount.Axis) (row mount.
 		if n == 0 {
 			row.Echo = hex.EncodeToString(raw)
 			row.EchoAt = now.UnixMilli()
+			row.EchoMS = now.Sub(start).Milliseconds()
 			if !bytes.Equal(raw, req) {
 				return
 			}

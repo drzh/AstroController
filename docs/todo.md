@@ -1,473 +1,352 @@
 
 # Task
 
-实机测试日志已上传/home/celaeno/script/AstroController/tmp
+# AstroController v0.7.6 — 通信容错与长延迟适配
 
-# AstroController v0.7.5 开发任务
-
-## 1. 开发基线
-
-基于当前 AstroController v0.7.4 继续开发 v0.7.5。
+## 1. 项目基线
 
 项目目录：
 
 `/home/celaeno/script/AstroController`
 
-硬件环境：
+基线：
+- Version: v0.7.5
+- Commit: bb7a6c7
+- Android versionName: 0.7.5-jog
+- Android versionCode: 22
+- 目标硬件：Celestron CG-5 Advanced GT
+- SkyPortal Wi-Fi Direct
+- TCP: 1.2.3.4:2000
+- Android 控制设备：Retroid
+- 使用自制 AUX 电阻转接器，不连接 NexStar+ HC。
 
-- Celestron CG-5 Advanced GT
-- RA/DEC Motor Controller Firmware 5.07
-- SkyPortal Wi-Fi
-- 自制 AUX 电阻转接器
-- 不连接 NexStar+ 手柄
-- Android Retroid
-- SkyPortal TCP 1.2.3.4:2000
+首先检查 Git 状态、当前提交和已有文件，不覆盖用户未提交的修改。
 
-开始前检查 git status、commit、tag、现有测试及实机验收记录。保留已有用户修改，不覆盖未提交文件。
+## 2. 已有实机证据
 
-## 2. 本次实机测试证据
+v0.7.5 Android 通信诊断累计7组：
+- 301次查询。
+- 293次按时回复。
+- 8次超时或迟到。
+- 7组均提前退出。
+- RA 单轴、DEC 单轴及双轴低频查询均复现故障。
+- 未检测到编码器变化。
 
-v0.7.4 第一轮实机测试：
+Windows 独立 Python 测试：
+- 不使用 AstroController 源码。
+- 不使用 Android 或 PCAPdroid。
+- 800ms等待窗口仍然复现通信超时。
+- 一次测试225/226次查询成功。
+- 抓包显示最终超时请求的完整回复约897ms后到达。
 
-| 项目 | B 第一次 | B 第二次 | C |
-|---|---:|---:|---:|
-| Rate Word | 0x003C29 | 0x003C29 | 0x003C2A |
-| 指令间隔 | 0.301s | 35.982s | 59.805s |
-| Start ACK | 未确认 | 成功 | 成功 |
-| RA Zero ACK | 未确认 | 成功 | 成功 |
-| DEC Zero ACK | 成功 | 成功 | 成功 |
-| Post-stop RA Drift | 未知 | 0 | 0 |
-| Post-stop DEC Drift | 未知 | 0 | 0 |
-| 结束原因 | stop unconfirmed | sample_failed | limit |
+将独立 Python 只读查询超时调整为3000ms后：
+- 300轮双轴查询全部完成。
+- 600/600次查询成功。
+- RTT中位数30.67ms。
+- 平均RTT 66.14ms。
+- P95 66.70ms。
+- P99 1097.18ms。
+- 最大RTT 2568.31ms。
+- 20次查询超过400ms。
+- 11次查询超过800ms。
+- 2次查询超过2000ms。
+- 无编码器变化。
 
-在现有日志目录中定位这三份 v0.7.4 实机 JSON，归档并写入 ACCEPTANCE.md。
+Wireshark抓包发现：
+- TCP序列号缺口及队头阻塞。
+- 第149轮RA查询的后8字节约63.55ms到达。
+- 缺失的前7字节约2567.35ms到达。
+- TCP重组完成后，应用获得完整AUX回复。
+- 存在客户端TCP数据重传。
 
-如果文件尚未进入仓库，不得伪造原始日志。明确报告缺失文件。
+如项目目录中存在以下文件，归档并独立复核：
+- skyportal_test.py
+- skyportal_test_20261230_204117.csv
+- skyportal_test_20261230_204509.csv
+- skyportal_windows.pcapng
+- skyportal_test_20261230_205343.csv
+- test2.pcapng
+- v0.7.5 Android通信诊断JSON文件。
 
-### 校准数据
+如果文件不存在，记录缺失，不伪造原始数据。
 
-目标恒星速率：15.041067 arcsec/s。
+上述证据支持TCP长延迟和队头阻塞，但尚不能确定物理根因是无线丢包、SkyPortal固件还是TCP协议栈。
 
-Original 0x003BB7：
+## 3. P0：分类调整通信超时
 
-- 实测稳态速率：14.929440 arcsec/s
-- 相对误差：约 -0.742%
+审计现有超时常量及调用路径，避免全局替换。
 
-Calibration B：
+将以下只读操作的最大等待时间暂时提高至3000ms：
+- MC_GET_POSITION。
+- MC_GET_VER。
+- Communication Diagnostics。
+- 其他经过明确审计的无副作用只读查询。
 
-- Request fit：15.0492620983
-- Midpoint fit：15.0411523721
-- Response fit：15.0330343593
-- Mean RTT：40.6ms
-- Max RTT：81ms
-- Response fit RMS：0.122479 arcsec
+保留：
+- 电机启动ACK超时300ms。
+- 前台租约500ms。
+- 现有停止重试次数及安全截止时间。
+- 现有故障锁定。
+- 现有物理断电要求。
 
-Calibration C：
+不得通过延长运动指令超时来掩盖通信故障。
 
-- Request fit：15.0493231150
-- Midpoint fit：15.0374722754
-- Response fit：15.0256006751
-- Mean RTT：45.04ms
-- Max RTT：189ms
-- Response fit RMS：0.467183 arcsec
+只读查询超时必须可取消，不能阻塞紧急停止。
 
-B 暂时作为首选校准候选值，C 作为备选值，但不得宣布最终校准通过。
+## 4. P0：停止路径与长延迟解耦
 
-## 3. P0：修复启动与停止 ACK 交错问题
+重点审计：
+- drivers/celestron/transactions.go
+- drivers/celestron/tracking_stop.go
+- drivers/celestron/sampling.go
+- drivers/celestron/diagnostics.go
+- core/safety/jog.go
+- core/safety/diagnostics.go
 
-检查 AUX transport、TCP frame parser、transaction manager、tracking controller、stop state machine 的现有实现。
+确认：
+1. 等待位置回复期间，B键停止可以立即进入停止流程。
+2. 自动到期停止不依赖位置查询完成。
+3. 前台租约失效可以立即触发停止。
+4. Android后台、失焦和断线仍触发既有安全处理。
+5. 不允许多个goroutine无序读取同一TCP字节流。
+6. 不允许并发发送未经仲裁的AUX事务。
+7. 保留迟到回复、重复回复、歧义ACK和旧代次识别。
+8. 停止指令发出后，不允许继续发送非零速率或新的运动指令。
+9. 停止无法确认时，保持故障锁定并要求现场物理断电。
+10. 禁止自动恢复运动。
 
-必须理解以下实机故障：
+明确区分：
+- 软件已请求停止。
+- 停止指令已写入本地TCP socket。
+- 收到可信的停止ACK。
+- 双轴位置复查确认静止。
 
-RA 启动：
+不得将socket写入成功视为赤道仪已经停止。
 
-`3b06201006003c295f`
+TCP队头阻塞可能影响紧急停止。不得声称软件优先级能够保证硬件及时收到停止指令。
 
-RA 停止：
+如果现有架构无法在3000ms读取等待期间保持原有安全截止时间，则不得启用运动期间3000ms读取等待；先限制在静止诊断和预检，并报告阻塞原因。
 
-`3b06201006000000c4`
-
-两者 ACK 内容相同：
-
-`3b0410200601c5`
-
-启动 ACK 超时后发送停止指令，随后启动 ACK、停止 Echo 和停止 ACK 可能在同一 TCP read 中到达。
-
-因此不能仅依据 source、destination、command 和 ACK payload 判断停止成功。
-
-要求：
-
-1. 正确处理 TCP fragmentation、coalescing、partial frame、multiple frames。
-2. 按实际接收顺序处理完整 AUX 帧。
-3. Echo 与 ACK 分别处理。
-4. 增加本地 transaction ID、generation、request type、request payload、TX timestamp、Echo timestamp、ACK timestamp。
-5. 明确区分 START、ZERO、POSITION、VERSION 事务。
-6. 超时事务保留必要的关联信息，防止迟到 ACK 被错误匹配。
-7. 不得将同一个 ACK 同时用于确认两个事务。
-8. 不得仅依赖本地 transaction ID 或 Echo 就声称已经消除协议层 ACK 歧义。
-9. 如果无法可靠确定 ACK 属于哪次请求，记录 ambiguous ACK，保持安全故障状态。
-10. 不允许通过忽略旧 ACK、清空缓冲区或无条件接受下一 ACK 来伪造停止确认。
-11. 检查现有停止重试是否覆盖尚未处理的有效 ACK。
-12. 每次重试保留独立记录，不覆盖第一次停止尝试。
-
-优先保证安全停止，而不是追求测试通过率。
-
-## 4. P0：停止状态机及安全机制
-
-保留并完善：
-
-- RA ZERO
-- DEC ZERO
-- bounded stop retry
-- 双轴 ACK 检查
-- 停止后编码器复测
-- fault latch
-- physical power-off requirement
-
-要求：
-
-- B 键及屏幕 STOP 始终优先于普通采样。
-- 启动超时立即进入现有安全停止流程。
-- 不得等待普通查询完成才处理 STOP。
-- 不得因 RA ACK 超时而无限推迟 DEC 停止指令。
-- 停止开始后禁止任何新的非零速率命令。
-- 不允许自动恢复跟踪。
-- 不允许通过重新连接自动解除未确认停止的故障锁定。
-- 不得扩大实机运动范围。
-- 不得放宽原有停止时限来掩盖通信问题。
-
-停止后编码器静止是额外证据，不能代替协议 ACK，也不能证明物理设备绝对安全。
-
-如果停止无法确认，明确提示用户物理断电。
-
-## 5. P0：完整时间戳和故障记录
-
-检查并完善以下字段：
-
-- stopRequestedAt
-- firstStopTxAt
-- startTxAt
-- startEchoAt
-- startAckAt
-- raZeroTxAt
-- raZeroEchoAt
-- raZeroAckAt
-- decZeroTxAt
-- decZeroEchoAt
-- decZeroAckAt
-- stopVerificationCompletedAt
-
-新增或完善：
-
-- transactionId
-- transactionGeneration
-- transactionType
-- transactionStatus
-- lateAckCount
-- ambiguousAckCount
-- unmatchedFrameCount
-- stopAttempts
-- timeoutReason
-- faultReason
-- stopLatencyMs
-
-使用 monotonic clock 计算持续时间，同时保留 UTC 时间用于日志分析。
-
-区分：
-
-- 未收到 ACK
-- ACK 延迟
-- ACK 归属不明确
-- 采样超时
-- TCP 断开
-- 停止验证失败
-
-保持旧版 JSON 字段兼容，不删除已有日志字段。
-
-## 6. P1：通信超时策略
-
-分析当前启动、位置采样和停止超时的实际代码路径。
-
-实机观察：
-
-- START 约300ms触发超时，相关回复约451ms到达。
-- DEC 查询约401ms触发超时，回复约614ms到达。
-- 正常查询 RTT 通常约20–80ms。
-- C 测试中出现189ms RTT。
-
-要求：
-
-- 分离 START timeout、POSITION timeout、STOP timeout。
-- 将超时配置集中管理。
-- 不得简单统一增大所有超时。
-- 不得因为普通采样等待而阻塞 STOP。
-- 不得自动重发非零跟踪启动指令。
-- 本版本默认保持保守的采样故障停止策略。
-- 如果建议调整超时，必须给出代码依据、风险分析及离线测试证据。
-- 所有等待、重试及恢复过程必须有明确上限。
-
-## 7. P1：校准测量算法改进
+## 5. P1：通信诊断改进
 
 保留现有：
+- RA、DEC、Both。
+- 100、300、1000轮。
+- 500、1000、2000ms间隔。
+- A开始、B取消。
+- JSON及CSV导出。
+- 编码器变化检测。
 
-- Request timestamp fit
-- Midpoint timestamp fit
-- Response timestamp fit
-- Original OLS fit
-- Startup offset
-- Cumulative error
-- RA wrap handling
+新增诊断超时选项：
+- 800ms：历史对照。
+- 1500ms：中间实验。
+- 3000ms：默认。
+- 5000ms：仅限静止诊断，可选。
 
-新增：
+所有超时选项仅作用于诊断，不改变运动安全参数。
 
-- RTT median
-- RTT P95
-- RTT P99
-- RTT maximum
-- RTT jitter
-- High RTT sample count
-- Robust regression
-- Robust fit RMS
-- Robust rate error
-- Fit sensitivity to timestamp basis
-- Measurement quality indicator
+增加RTT分布：
+- ≤100ms。
+- 100–300ms。
+- 300–400ms。
+- 400–800ms。
+- 800–1500ms。
+- 1500–3000ms。
+- >3000ms。
 
-稳健回归可以采用 Huber 或 Theil-Sen 等合理方法，优先使用现有依赖或轻量实现。
+各区间不得重复计数。
 
-要求：
+记录：
+- RTT最小值、中位数、平均值、P95、P99、P99.5、最大值。
+- Echo延迟。
+- 完整回复延迟。
+- 高延迟次数。
+- 迟到回复次数。
+- 无回复次数。
+- 不完整帧及剩余缓冲区。
+- TCP读取错误和断线。
+- 原始AUX报文。
+- 实际查询间隔。
+- 测试总耗时。
 
-- 原始样本必须完整保留。
-- 不得静默删除异常采样点。
-- 标记高 RTT 样本并记录判断依据。
-- 分别输出原始拟合与稳健拟合结果。
-- 不得把 midpoint 当成真实电机采样时间。
-- 样本不足时明确显示结果不可靠。
-- 不得仅因稳健拟合结果更接近理论速率就选择该结果。
-- 说明不同时间基准下结果的敏感性，不将其误称为严格统计置信区间。
+不要把所有超过800ms的成功回复归类为丢包。
 
-增加针对以下场景的离线测试：
+保留旧版JSON兼容性，增加明确的schema版本。
 
-- 固定通信延迟
-- 随机 RTT jitter
-- 189ms RTT spike
-- 614ms late response
-- 缺失采样
-- RA encoder wrap
-- 启动延迟
-- 不同真实跟踪速率
-- 样本不足
+## 6. P1：恒星跟踪采样容错
 
-特别验证 Calibration C 在50.690秒出现 -2.392 arcsec 误差、下一次恢复到 -0.569 arcsec 的情况。
+保留5秒名义采样间隔。
 
-## 8. P1：增加只读通信诊断模式
-
-新增 Communication Diagnostics / 通信诊断功能。
-
-目的：在不驱动电机的条件下，测试 SkyPortal、AUX 和 Android 通信链路。
-
-支持：
-
-- 100次查询
-- 300次查询
-- 1000次查询
-- 500ms、1000ms、2000ms 查询间隔
-- RA only
-- DEC only
-- RA + DEC
-
-允许发送的命令仅限经过源码和协议确认的只读查询：
-
-- MC_GET_POSITION
-- MC_GET_VER（可选）
-
-严禁发送：
-
-- 非零 tracking rate
-- Slew
-- GoTo
-- 其他运动或配置修改指令
-
-进入诊断模式前要求跟踪关闭、没有未完成运动事务、没有未解除的停止故障，并由用户确认设备处于静止状态。
-
-诊断模式本身不发送运动指令，也不能作为紧急停止功能的替代。
-
-诊断期间：
-
-- 禁用运动启动功能。
-- 保留现有紧急停止能力。
-- 允许随时取消诊断。
-- 查询串行执行，禁止请求堆积。
-- 记录每次 TX、Echo、RX、RTT、timeout。
-- 统计成功率、超时率、迟到回复率。
-- 记录 RA/DEC 编码器变化。
-- 如果检测到非预期编码器移动，立即终止诊断并提示用户检查设备。
-- 不允许自动恢复跟踪。
-
-支持导出 JSON 和 CSV。
-
-默认配置：RA + DEC、100轮、1000ms间隔。
-
-增加中英文 UI，并适配 Retroid 屏幕和手柄操作。
-
-## 9. 校准速率白名单
-
-保留 v0.7.4 的四个速率：
-
-| Profile | Rate Word | Decimal |
-|---|---|---:|
-| Original | 0x003BB7 | 15287 |
-| Calibration A | 0x003C28 | 15400 |
-| Calibration B | 0x003C29 | 15401 |
-| Calibration C | 0x003C2A | 15402 |
+在满足P0安全要求的前提下，允许单次位置读取最多等待3000ms。
 
 要求：
+- 使用实际采样时间进行拟合。
+- 不积压查询队列。
+- 不并发发送多个位置查询。
+- 到达测试结束时间时优先停止。
+- 迟到采样不能延长30/60/120/300秒运动期限。
+- 高延迟采样明确标记。
+- 超时、断线和位置异常仍执行安全停止。
 
-- Original 继续作为默认值。
-- B 标记为首选实验候选。
-- C 标记为备选实验候选。
-- A 保留。
-- 不新增其他速率字。
-- 不允许任意速率输入。
-- 不自动应用校准值。
-- 不增加新的跟踪模式。
+保留OLS、Theil–Sen、请求时基、中点时基和响应时基分析。
 
-保留现有30/60/120/300秒选项，但 v0.7.5 首轮实机验收暂时只使用30秒和60秒。120秒和300秒待通信安全验收后再测试。
+高延迟数据不能被静默删除。
 
-## 10. 离线回归测试
+增加：
+- 高RTT样本比例。
+- 含全部样本的拟合结果。
+- 排除高RTT样本的敏感性分析。
+- 有效样本数量。
+- 测量质量及推荐资格。
 
-必须覆盖：
+不能假设TCP回复到达时间等于编码器实际采样时间。
 
-1. 正常启动和停止。
-2. START ACK 超时。
-3. START ACK 在 STOP TX 后到达。
-4. START ACK 与 STOP ACK 内容完全相同。
-5. 多个 Echo 和 ACK 在同一个 TCP read 中到达。
-6. TCP frame fragmentation。
-7. TCP frame coalescing。
-8. RA ZERO ACK 延迟。
-9. DEC ZERO ACK 延迟。
-10. RA ZERO ACK 缺失。
-11. DEC ZERO ACK 缺失。
-12. STOP retry 与迟到 ACK 交错。
-13. 重复 ACK。
-14. 无法区分 ACK 归属。
-15. 采样超时后迟到 POSITION response。
-16. STOP 过程中出现 POSITION response。
-17. 用户在采样等待期间按 B。
-18. 用户在启动等待期间按 B。
-19. TCP disconnect。
-20. 故障后禁止重新启动。
-21. 重连后禁止自动恢复。
-22. 停止后编码器继续移动。
-23. 诊断模式取消。
-24. 诊断模式查询超时。
-25. 诊断模式禁止发送运动指令。
-26. 原始校准日志兼容性。
-27. RTT spike 对拟合结果的影响。
-28. 旧 generation 的 ACK 不得污染新事务。
+通信质量不足时，不推荐新的恒星速率。
 
-对于 ACK 无法可靠归属的场景，正确测试结果应当是保持故障锁定，而不是强行判定停止成功。
+## 7. P1：独立Windows诊断工具
 
-使用 mock transport 或 simulator 重现本次三份实机日志中的关键帧序列。
+在项目中新增：
 
-## 11. 文档更新
+`tools/skyportal_probe.py`
 
-更新现有：
+要求：
+- Python标准库实现，无第三方依赖。
+- 默认连接1.2.3.4:2000。
+- 默认300轮、1000ms间隔、3000ms超时。
+- 支持RA、DEC、Both。
+- 仅允许已验证的位置及版本读取指令。
+- 禁止运动指令和任意AUX指令输入。
+- 正确处理TCP分片、合并帧和校验和。
+- 记录每次recv的原始数据及时间戳。
+- 记录超时时未完成的缓冲区。
+- 导出JSON和CSV。
+- 超时或编码器变化时终止。
+- 不自动重连。
+- 支持Ctrl+C安全退出。
 
+增加Windows Wireshark抓包操作文档。
+
+不要解除现有Windows桌面版硬件访问限制。
+
+## 8. P2：网络状态显示
+
+在Android诊断界面增加简洁的通信质量显示：
+- 当前RTT。
+- 最近最大RTT。
+- 高延迟次数。
+- 查询成功率。
+- 当前只读超时设置。
+- 最近通信异常。
+
+区分正常、延迟、超时和断线。
+
+明确提示：通信诊断通过不代表运动控制安全通过。
+
+保持中英文界面和Retroid屏幕布局。
+
+## 9. 保持恒星速率白名单
+
+Original：0x003BB7，15287，默认。
+
+A：0x003C28，15400。
+
+B：0x003C29，15401。
+
+C：0x003C2A，15402。
+
+B仍为优先实验候选，C为备选。
+
+不自动应用校准结果，不开放任意速率输入，不增加新的运动模式。
+
+## 10. 自动化回归测试
+
+至少覆盖：
+- 30ms正常回复。
+- 451ms迟到启动ACK。
+- 579ms位置回复。
+- 897ms完整迟到回复。
+- 1097ms位置回复。
+- 2568ms位置回复。
+- 3000ms边界。
+- 超过3000ms的无回复。
+- TCP分片及合并帧。
+- 先收到后半段、延迟后完整字节流交付的模拟。
+- 不完整AUX帧。
+- 重复及迟到ACK。
+- 旧事务代次。
+- 读取等待期间按B停止。
+- 读取等待期间运动期限到达。
+- 读取等待期间前台租约失效。
+- 停止ACK歧义。
+- 停止失败后的故障锁定。
+- 断线及禁止自动恢复。
+- 诊断取消。
+- 诊断检测到编码器变化。
+- 诊断期间禁止运动。
+- 高RTT统计及分位数计算。
+- 校准推荐资格。
+- 旧版JSON兼容。
+- Windows独立工具只读指令白名单。
+
+运行Go vet、Go常规测试、Go race、Python测试、Node测试、Android单元测试及Playwright测试。
+
+不得通过降低测试要求或延长安全截止时间使测试通过。
+
+## 11. 文档及发布
+
+更新：
 - README.md
+- README.zh-CN.md
 - CHANGELOG.md
 - docs/ANDROID.md
 - docs/ACCEPTANCE.md
-
-如有必要新增：
-
-- docs/AUX_TRANSACTION_MODEL.md
 - docs/COMMUNICATION_DIAGNOSTICS.md
+- docs/AUX_TRANSACTION_MODEL.md
 - docs/TRACKING_CALIBRATION.md
 
-明确记录：
+新增：
+- docs/SKYPORTAL_TCP_LATENCY.md
+- docs/RELEASE-0.7.6.md
 
-- v0.7.4 实机故障证据。
-- ACK 歧义产生原因。
-- 已确认问题与尚未确认的根本原因。
-- v0.7.5 修改内容。
-- 安全限制。
-- 校准算法的测量不确定性。
-- 通信诊断操作方法。
-- 后续实机验收流程。
+构建：
+- Android APK：dist/AstroController-jog-debug.apk
+- versionName：0.7.6-jog
+- versionCode：23
+- arm64-v8a、x86_64
+- 沿用现有签名证书。
+- Windows及Linux发行产物。
 
-不得将离线测试通过描述为实机验收通过。
+输出APK大小、SHA-256、签名及架构验证结果。
 
-## 12. 构建与交付
+提交Git并创建tag v0.7.6。
 
-执行项目已有的完整测试流程，包括适用的：
+保持工作树干净，不执行push。
 
-- Go tests
-- Go race tests
-- go vet
-- Android unit tests
-- Playwright/UI tests
-- PCAP replay tests
-- AUX transaction regression tests
+## 12. 本轮开发边界
 
-保持原有 APK 签名方式及安装升级兼容性。
+不连接真实赤道仪，不执行实机运动。
 
-生成：
+不开发GoTo。
 
-`dist/AstroController-jog-debug.apk`
+不开放连续跟踪。
 
-要求：
+不开放无人值守运行。
 
-- VersionName：0.7.5-jog
-- VersionCode：在当前实际值基础上递增
-- 保留 arm64-v8a 和 x86_64 支持
-- 输出 APK 文件大小
-- 输出 SHA256
-- 检查 APK manifest 和签名信息
+不解除Windows硬件访问限制。
 
-所有必要测试通过后：
+不修改默认恒星速率。
 
-- 创建 git commit。
-- 创建 tag v0.7.5。
-- 不覆盖已有 tag。
-- 不执行 git push。
-- 检查最终 git status。
+不自动恢复运动。
 
-如果存在无法解决的测试失败，不得声称发布完成。
+不开始v0.7.7。
 
-## 13. 禁止事项
-
-本次任务不得：
-
-- 连接或操作真实赤道仪。
-- 自动执行实机测试。
-- 增加 GoTo。
-- 增加连续跟踪。
-- 增加无人值守跟踪。
-- 增加自动恢复跟踪。
-- 修改默认恒星速率。
-- 解除现有安全限制。
-- 修改远程仓库。
-- 开始 v0.7.6 开发。
-
-## 14. 最终报告
-
-完成后提供：
-
-1. 当前版本和 commit。
-2. 修改的源码文件及关键行号。
-3. v0.7.4 故障根本原因分析。
-4. ACK 歧义处理机制。
-5. 无法可靠消除的协议限制。
-6. 停止安全机制变化。
-7. 通信诊断功能操作方法。
-8. 校准算法变化。
-9. 所有测试通过/失败数量。
-10. APK 路径、大小、版本、SHA256。
-11. Git tag 和工作区状态。
-12. 下一轮实机测试的具体操作步骤。
-13. 未解决问题及风险。
-
-直接执行源码分析、实现、测试、构建和文档更新，不要只输出开发计划。
-
-完成 v0.7.5 后停止，等待用户进行实机验收。
+最终报告必须明确区分：
+- 已验证的网络故障证据。
+- 已完成的软件修改。
+- 离线测试结果。
+- 尚未验证的实机行为。
+- 尚未解决的TCP停止传输风险。
+- 实际启用的超时参数。
+- 关键源码路径和行号。
+- APK及Git发布信息。
+- 下一轮实机验收步骤。

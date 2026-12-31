@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"time"
 
 	"astrocontroller/core/mount"
 	"astrocontroller/core/protocol"
@@ -35,13 +34,7 @@ func query(ctx context.Context, c net.Conn, axis, cmd byte, requireEcho bool, re
 	if err != nil {
 		return nil, err
 	}
-	limit := time.Second
-	// The official CG-5 capture has seven position replies over 1 s,
-	// including a split reply completed 2.792 s after the request.
-	if requireEcho && cmd == protocol.Position {
-		limit = 3 * time.Second
-	}
-	return transport.ExchangeWithTimeout(ctx, c, raw, limit, func(stream io.Reader) ([]byte, error) {
+	return transport.ExchangeWithTimeout(ctx, c, raw, ReadOnlyTimeout, func(stream io.Reader) ([]byte, error) {
 		if record != nil {
 			record("tx", raw)
 		}

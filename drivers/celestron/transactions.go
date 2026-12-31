@@ -9,14 +9,12 @@ import (
 )
 
 const (
-	StartTimeout           = 300 * time.Millisecond
-	PositionTimeout        = 400 * time.Millisecond
-	RAStopTimeout          = 500 * time.Millisecond
-	DECStopTimeout         = 2 * time.Second
-	WriteTimeout           = 120 * time.Millisecond
-	CheckedPositionTimeout = 3 * time.Second
-	VersionTimeout         = time.Second
-	DiagnosticLateWindow   = 400 * time.Millisecond
+	StartTimeout    = 300 * time.Millisecond
+	PositionTimeout = 3 * time.Second
+	RAStopTimeout   = 500 * time.Millisecond
+	DECStopTimeout  = 2 * time.Second
+	WriteTimeout    = 120 * time.Millisecond
+	ReadOnlyTimeout = 3 * time.Second
 )
 
 type Transaction struct {
@@ -64,10 +62,10 @@ func (b *Book) send(raw []byte, now time.Time, blocked int) *Transaction {
 	switch t.Command {
 	case protocol.Version:
 		t.Kind = "VERSION"
-		t.limit = VersionTimeout
+		t.limit = ReadOnlyTimeout
 	case protocol.Position:
 		t.Kind = "POSITION"
-		t.limit = CheckedPositionTimeout
+		t.limit = ReadOnlyTimeout
 		if b.start != nil && len(b.Attempts) == 0 {
 			t.limit = PositionTimeout
 		}
@@ -205,7 +203,8 @@ func (b *Book) receive(generation uint64, f protocol.Frame, now time.Time) {
 	elapsed := now.Sub(candidate.sent)
 	candidate.RTT = elapsed.Milliseconds()
 	candidate.Status = "ack"
-	if elapsed >= candidate.limit {
+	cancelledPosition := candidate.Kind == "POSITION" && len(b.Attempts) > 0 && candidate.ID < b.Attempts[0].ID
+	if elapsed >= candidate.limit || cancelledPosition {
 		candidate.Status = "late"
 		b.Late++
 	}

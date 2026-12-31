@@ -34,7 +34,7 @@ func TestLatencyBasesAndBadSamples(t *testing.T) {
 		rtt := 10 + 30*i
 		samples = append(samples, mount.TrackingSample{Axis: "RA", RequestMS: sent, At: sent + rtt, ElapsedMS: sent + rtt, Count: uint32(0xfffffe+(sent-100)/5) & 0xffffff})
 	}
-	samples = append(samples, samples[4], mount.TrackingSample{Axis: "RA", ElapsedMS: 23000, RTTMS: 450}, mount.TrackingSample{Axis: "DEC", ElapsedMS: 23000, Count: 1 << 24})
+	samples = append(samples, samples[4], mount.TrackingSample{Axis: "RA", ElapsedMS: 23000, RTTMS: 3001}, mount.TrackingSample{Axis: "DEC", ElapsedMS: 23000, Count: 1 << 24})
 	s := measureTracking(mount.JogResult{Samples: &samples, CommandIntervalMS: 24900}, before)
 	if s.Anomalies != 3 || s.Count != 4 || s.Missing != 5 || s.Latency.Max != 130 || s.Latency.Mean != 70 || s.RMS > 1e-6 ||
 		!(*s.Latency.Request > *s.Latency.Mid && *s.Latency.Mid > *s.Steady) || math.Abs(*s.Latency.Request-200*1296000.0/(1<<24)) > 1e-6 {
@@ -126,5 +126,22 @@ func TestRobustClockNoise(t *testing.T) {
 				t.Fatal(short)
 			}
 		}
+	}
+}
+
+func TestTrackingLongRTTSensitivity(t *testing.T) {
+	before := [2]*mount.JogPosition{{Count: 0xfffffe}, {}}
+	var samples []mount.TrackingSample
+	for i, rtt := range []int64{30, 30, 579, 897, 1097, 2568, 30, 30} {
+		tx := int64(1000 + 5000*i)
+		count := (0xfffffe + uint32(tx/5)) & 0xffffff
+		samples = append(samples, mount.TrackingSample{Axis: "RA", ElapsedMS: tx + rtt, RTTMS: rtt, Count: count})
+	}
+	stats := measureTracking(mount.JogResult{Samples: &samples}, before)
+	if stats.ValidSamples != 8 || stats.Latency.High != 4 || stats.HighRatio != .5 || stats.LowRTT.Count != 4 || stats.Robust == nil || stats.LowRTT.Robust == nil || stats.Quality != "degraded" || stats.RecommendationEligible {
+		t.Fatal(stats)
+	}
+	if math.Abs(*stats.Steady-*stats.LowRTT.Response) < .01 {
+		t.Fatal("fit did not include the slow samples")
 	}
 }

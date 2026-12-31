@@ -127,6 +127,8 @@ func (link *JogLink) Frames() []mount.JogFrame {
 	return s.frames
 }
 
-func (link *JogLink) ProbePosition(ctx context.Context, axis mount.Axis) mount.ProbeRow {
-	return celestron.ProbePosition(ctx, link.stream.Conn, axis)
+func (link *JogLink) ProbePosition(ctx context.Context, axis mount.Axis, limit time.Duration) mount.ProbeRow {
+	// Diagnostics exports the raw query rows directly. Avoid recording a
+	// second copy of every frame in the motion trace.
+	return celestron.ProbePosition(ctx, link.stream.Conn, axis, limit)
 }

@@ -36,25 +36,37 @@ type latency struct {
 }
 
 type trackingStats struct {
-	Quality       string          `json:"measurementQuality"`
-	Robust        *float64        `json:"robustArcsecPerSec,omitempty"`
-	RobustRMS     *float64        `json:"robustFitRmsArcsec,omitempty"`
-	RobustError   *float64        `json:"robustRateErrorArcsecPerSec,omitempty"`
-	Sensitivity   *float64        `json:"fitSensitivityArcsecPerSec,omitempty"`
-	Points        []trackingPoint `json:"positions"`
-	Steady        *float64        `json:"steadyArcsecPerSec,omitempty"`
-	Delay         *float64        `json:"estimatedStartupMs,omitempty"`
-	Motion        *float64        `json:"estimatedMotionMs,omitempty"`
-	RateError     float64         `json:"rateErrorArcsecPerSec"`
-	Percent       float64         `json:"rateErrorPercent"`
-	Startup       float64         `json:"startupOffsetArcsec"`
-	RMS           float64         `json:"fitResidualRmsArcsec"`
-	Max           float64         `json:"maxResidualArcsec"`
-	Count         int             `json:"sampleCount"`
-	Anomalies     int             `json:"anomalyCount"`
-	Missing       int             `json:"missingCount"`
-	PositionError float64         `json:"cumulativeErrorArcsec"`
-	Latency       latency         `json:"communicationLatency"`
+	HighRatio              float64         `json:"highRttRatio"`
+	ValidSamples           int             `json:"validSampleCount"`
+	RecommendationEligible bool            `json:"recommendationEligible"`
+	LowRTT                 *timestampFits  `json:"withoutHighRtt,omitempty"`
+	Quality                string          `json:"measurementQuality"`
+	Robust                 *float64        `json:"robustArcsecPerSec,omitempty"`
+	RobustRMS              *float64        `json:"robustFitRmsArcsec,omitempty"`
+	RobustError            *float64        `json:"robustRateErrorArcsecPerSec,omitempty"`
+	Sensitivity            *float64        `json:"fitSensitivityArcsecPerSec,omitempty"`
+	Points                 []trackingPoint `json:"positions"`
+	Steady                 *float64        `json:"steadyArcsecPerSec,omitempty"`
+	Delay                  *float64        `json:"estimatedStartupMs,omitempty"`
+	Motion                 *float64        `json:"estimatedMotionMs,omitempty"`
+	RateError              float64         `json:"rateErrorArcsecPerSec"`
+	Percent                float64         `json:"rateErrorPercent"`
+	Startup                float64         `json:"startupOffsetArcsec"`
+	RMS                    float64         `json:"fitResidualRmsArcsec"`
+	Max                    float64         `json:"maxResidualArcsec"`
+	Count                  int             `json:"sampleCount"`
+	Anomalies              int             `json:"anomalyCount"`
+	Missing                int             `json:"missingCount"`
+	PositionError          float64         `json:"cumulativeErrorArcsec"`
+	Latency                latency         `json:"communicationLatency"`
+}
+
+type timestampFits struct {
+	Count    int      `json:"sampleCount"`
+	Request  *float64 `json:"requestArcsecPerSec,omitempty"`
+	Mid      *float64 `json:"midpointArcsecPerSec,omitempty"`
+	Response *float64 `json:"responseArcsecPerSec,omitempty"`
+	Robust   *float64 `json:"robustArcsecPerSec,omitempty"`
 }
 
 type observation struct{ t, rtt, y float64 }
@@ -133,7 +145,9 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 			}
 		}
 	}
-	if len(s.Points) > 0 {
+	s.ValidSamples = len(s.Points)
+	if s.ValidSamples > 0 {
+		s.HighRatio = float64(s.Latency.High) / float64(s.ValidSamples)
 		s.Latency.Mean /= float64(len(s.Points))
 		s.Latency.Median = median(delays)
 		s.Latency.P95 = delays[int(math.Ceil(.95*float64(len(delays))))-1]
@@ -173,6 +187,21 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 	}
 	s.RMS = math.Sqrt(s.RMS / float64(s.Count))
 	s.robustFit(obs)
+	s.RecommendationEligible = s.Quality == "nominal"
+	var low []observation
+	for _, p := range obs {
+		if p.rtt*1000 < float64(s.Latency.Threshold) {
+			low = append(low, p)
+		}
+	}
+	s.LowRTT = &timestampFits{Count: len(low)}
+	s.LowRTT.Request, _ = fit(low, 1)
+	s.LowRTT.Mid, _ = fit(low, .5)
+	s.LowRTT.Response, _ = fit(low, 0)
+	if s.LowRTT.Response != nil {
+		r, _ := theilSen(low)
+		s.LowRTT.Robust = &r
+	}
 	if rate > 0 {
 		delay := -1000 * s.Startup / rate
 		motion := float64(result.CommandIntervalMS) - delay
@@ -194,7 +223,7 @@ func median(v []float64) float64 {
 
 // Theil-Sen uses all pair slopes on the same response clock as the OLS
 // estimate. RMS includes the very outliers that motivate this comparison.
-func (s *trackingStats) robustFit(obs []observation) {
+func theilSen(obs []observation) (float64, float64) {
 	var slopes, offsets []float64
 	for i, p := range obs {
 		for _, q := range obs[:i] {
@@ -210,7 +239,11 @@ func (s *trackingStats) robustFit(obs []observation) {
 	for _, v := range offsets {
 		sum += math.Pow(v-intercept, 2)
 	}
-	rms := math.Sqrt(sum / float64(len(obs)))
+	return rate, math.Sqrt(sum / float64(len(obs)))
+}
+
+func (s *trackingStats) robustFit(obs []observation) {
+	rate, rms := theilSen(obs)
 	delta := rate - tracking.Sidereal
 	s.Robust = &rate
 	s.RobustRMS = &rms

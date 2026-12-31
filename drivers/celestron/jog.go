@@ -21,7 +21,15 @@ func jogFrame(axis byte, positive bool, rate byte) []byte {
 }
 
 func writeJog(conn net.Conn, frame []byte) bool {
-	if conn.SetWriteDeadline(time.Now().Add(WriteTimeout)) != nil {
+	return writeJogBefore(conn, frame, time.Time{})
+}
+
+func writeJogBefore(conn net.Conn, frame []byte, end time.Time) bool {
+	deadline := time.Now().Add(WriteTimeout)
+	if !end.IsZero() && end.Before(deadline) {
+		deadline = end
+	}
+	if conn.SetWriteDeadline(deadline) != nil {
 		return false
 	}
 	n, err := conn.Write(frame)

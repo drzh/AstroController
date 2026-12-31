@@ -185,3 +185,9 @@ stopRequestedAt 取首个停止请求（含驱动自身故障），firstStopTxAt
 通过 Jog 的认证 WebSocket 发送 `action=diagnose`，使用当前 generation、递增 seq 和新鲜 sentAt。stationary、trackingOff、exclusive 均须为 true，rounds 取 100 / 300 / 1000，intervalMs 取 500 / 1000 / 2000，axes 取 RA / DEC / both。禁止携带动作参数或和运动重叠。stop 取消当前只读流程。diagnostics 返回汇总计数，结束时附加 rows。[诊断字段](COMMUNICATION_DIAGNOSTICS.md)
 
 sidereal_north 新增 [transactions 与 stopAttempts](AUX_TRANSACTION_MODEL.md)、timeoutReason、faultReason、lateAckCount、ambiguousAckCount、unmatchedFrameCount、各次发送及回执时标。首次清零的 TX 和回显取首个尝试。ACK 是实际被接受的回执。起停流程证据不足时检查 result 及原始 trace。trackingStats 增加 measurementQuality、robustArcsecPerSec、robustFitRmsArcsec、robustRateErrorArcsecPerSec、fitSensitivityArcsecPerSec 和 [RTT 分布](TRACKING_CALIBRATION.md)。旧字段保留。
+
+### v0.7.6
+
+诊断可传 timeoutMs，选项为 800、1500、3000、5000，省略时用 3000。导出附加 schemaVersion 2、完整回复率、晚到与无回复计数、RTT 汇总和缓冲残片。保留原字段，老报告的 timeout 用历史的 400 ms 口径解析。[通信诊断字段和区间](COMMUNICATION_DIAGNOSTICS.md)
+
+trackingStats 另返回 highRttRatio、validSampleCount、withoutHighRtt 与 recommendationEligible。[跟踪统计定义](TRACKING_CALIBRATION.md)

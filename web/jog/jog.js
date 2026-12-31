@@ -9,7 +9,10 @@ const strings={
  diagConsent:['已确认双轴静止、跟踪关闭，且无其他控制端。','Both axes are stationary, tracking is off and other controllers are disconnected.'],
  rounds:['轮数','Rounds'],interval:['间隔','Interval'],diagStart:['开始 · A','Start · A'],diagStop:['取消诊断 · B','Cancel · B'],
  diagnosing:['只读查询中','Reading positions'],completed:['查询完成','Finished'],encoder_motion:['编码器变化，终止诊断。立即检查并物理断电。','Encoder changed. Check mount and cut power now.'],
- diagRates:['成功 / 超时 / 迟到','OK / timeout / late'],diagFailed:['查询失败，请检查链路','Query failed. Check link'],
+ diagTimeout:['只读超时','Read timeout'],diagQuality:['当前 / 最大 RTT','Current / max RTT'],
+ diagHigh:['高延迟','High latency'],diagRecent:['最近异常','Last issue'],
+ diagFieldNote:['还需单独验收运动停止。','Motion stop requires separate field verification.'],
+ diagRates:['完整 / 按时 / 超旧阈值 / 迟到','Complete / on time / past old limit / late'],diagFailed:['查询失败，请检查链路','Query failed. Check link'],
  start_timeout:['启动超时，已清零并复测。请核实停转。','Start timed out. Zeros and recheck complete. Verify stop.'],
  insufficient:['样本不足，结果不可靠','Insufficient samples · unreliable'],degraded:['测量质量受限','Degraded quality'],nominal:['测量质量正常','Nominal quality'],
  preferred:['首选','Preferred'],alternate:['备选','Backup'],robust:['稳健速率','Robust rate'],
@@ -793,22 +796,29 @@ function diagLabel(){
 function paintDiagnostics(){
  const d=state.diagnostics
  const busy=waiting || engaged()
- for(const id of ['diagConsent','diagAxes','rounds','interval','diagClose'])$(id).disabled=busy
+ for(const id of ['diagConsent','diagAxes','rounds','interval','diagTimeout','diagClose'])$(id).disabled=busy
  $('diagStart').disabled=!online || busy || state.phase==='fault' || !$('diagConsent').checked || observedProblem()
  $('diagStop').disabled=!busy
  $('diagJSON').hidden=$('diagCSV').hidden=busy || !d
  const pct=n=>(n*100).toFixed(1)+'%'
  $('diagStatus').textContent=d?[state.source,diagLabel(),d.queries+'/'+d.total,t('diagRates'),
-  [d.successRate,d.timeoutRate,d.lateRate].map(pct).join(' / ')].join(' · '):''
+  [d.completeRate,d.successRate,d.timeoutRate,d.lateRate].map(pct).join(' / ')].join(' · '):''
+ const states={ok:['正常','Normal'],late:['迟到','Late'],timeout:['超时','Timeout'],
+  tcp_disconnected:['断线','Disconnected'],write_failed:['写入失败','Write failed'],invalid:['帧不匹配','Invalid reply'],
+  frame_or_transport_error:['读取失败','Read failed'],cancelled:['已取消','Cancelled']}
+ const label=value=>states[value]?.[lang==='zh'?0:1]||value||'—'
+ $('diagQuality').textContent=d?[label(d.lastStatus),t('diagQuality')+' '+(d.queries?d.lastRttMs:'—')+' / '+(d.completeReplies?d.rtt.maxRttMs:'—')+' ms',
+  t('diagHigh')+' '+d.highLatencyCount,t('diagTimeout')+' '+d.timeoutMs+' ms',t('diagRecent')+' '+label(d.lastError),t('diagFieldNote')].join(' · '):t('diagFieldNote')
 }
 function exportDiagnostics(){
  const {source,reason,armedAt,diagnostics}=state
- const metadata={scenario:'communication_diagnostics',appVersion:version,armedAt,source,reason}
+ const metadata={scenario:'communication_diagnostics',schemaVersion:diagnostics.schemaVersion,appVersion:version,armedAt,source,reason,timeoutMs:diagnostics.timeoutMs,durationMs:diagnostics.durationMs}
  const rows=diagnostics.rows||[]
  $('diagLog').textContent=JSON.stringify({...metadata,...diagnostics})
- const keys=['axis','txAt','echoAt','rxAt','tx','echo','rx','rttMs','timeout','status','count','deltaCounts']
- const lines=[[...Object.keys(metadata),...keys].join(',')]
- for(const row of rows)lines.push([...Object.values(metadata),...keys.map(k=>row[k])].join(','))
+ const keys=['axis','txAt','echoAt','rxAt','tx','echo','rx','rttMs','echoDelayMs','actualIntervalMs','timeout','status','count','deltaCounts','remainingHex','readError']
+ const field=value=>'"'+String(value??'').replace(/"/g,'""')+'"'
+ const lines=[[...Object.keys(metadata),...keys].map(field).join(',')]
+ for(const row of rows)lines.push([...Object.values(metadata),...keys.map(k=>row[k])].map(field).join(','))
  $('diagTable').textContent=JSON.stringify({...metadata,csv:lines.join('\r\n')+'\r\n'})
 }
 function beginDiagnostics(){
@@ -816,7 +826,7 @@ function beginDiagnostics(){
  waiting=true
  $('diagConsent').checked=false
  send('diagnose',{stationary:true,trackingOff:true,exclusive:true,rounds:Number($('rounds').value),
-  intervalMs:Number($('interval').value),axes:$('diagAxes').value})
+  intervalMs:Number($('interval').value),timeoutMs:Number($('diagTimeout').value),axes:$('diagAxes').value})
  paint()
 }
 $('openDiag').onclick=()=>{

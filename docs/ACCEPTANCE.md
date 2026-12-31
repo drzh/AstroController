@@ -1,4 +1,31 @@
-# v0.7.5 验收记录
+# v0.7.6 验收记录
+
+## v0.7.6 软件及离线验证通过
+
+Go vet、Go 常规与竞态各 244 项、Python 12 项、Node 5 项、Android JVM 9 项及 Playwright 47 项通过。签名、APK 版本、两种 ABI 和产物校验见[开发报告](RELEASE-0.7.6.md)。新版实机通信、停机和光学验收待进行。
+
+## v0.7.6 网络证据
+
+v0.7.5 的九份 Android 原始 JSON 与 tmp 逐字节一致。核对了 2171 条记录帧的长度、校验和、轴地址、请求回显及位置值。九组均无编码器变化，且发送的都是单轴位置只读查询。表内“到期”指旧版 800 ms 窗口内缺少完整有效回复。
+
+| 现场日志 | 轴 / 间隔 ms | 查询 | 按时 / 迟到 / 到期 |
+|---|---|---:|---:|
+| [19:07:06](acceptance/AstroController_20261230_190706_549_communication_diagnostics.json) | 双轴 / 1000 | 200 | 200 / 0 / 0 |
+| [19:09:31](acceptance/AstroController_20261230_190931_523_communication_diagnostics.json) | 双轴 / 500 | 12 | 11 / 0 / 1 |
+| [19:12:54](acceptance/AstroController_20261230_191254_267_communication_diagnostics.json) | 双轴 / 500 | 63 | 62 / 0 / 1 |
+| [19:16:17](acceptance/AstroController_20261230_191617_634_communication_diagnostics.json) | 双轴 / 500 | 83 | 81 / 1 / 1 |
+| [19:17:40](acceptance/AstroController_20261230_191740_008_communication_diagnostics.json) | 双轴 / 1000 | 88 | 87 / 0 / 1 |
+| [19:21:40](acceptance/AstroController_20261230_192140_853_communication_diagnostics.json) | 双轴 / 1000 | 227 | 222 / 4 / 1 |
+| [19:51:41](acceptance/AstroController_20261230_195141_236_communication_diagnostics.json) | RA / 1000 | 20 | 19 / 0 / 1 |
+| [19:52:40](acceptance/AstroController_20261230_195240_811_communication_diagnostics.json) | DEC / 1000 | 28 | 27 / 0 / 1 |
+| [19:56:47](acceptance/AstroController_20261230_195647_640_communication_diagnostics.json) | 双轴 / 2000 | 7 | 6 / 0 / 1 |
+| 合计 | | 728 | 715 / 5 / 8 |
+
+任务摘要的 301 次对应表中除 19:07:06 和 19:21:40 外的七组。Windows 3000 ms 设置的 600 次查询已通过 CSV 和重组流交叉复核，最慢应用 RTT 为 2568.31 ms。原始片段、TCP 序列号及 Windows 采集脚本缺失说明见[延迟报告](SKYPORTAL_TCP_LATENCY.md)。
+
+v0.7.6 新增的长延迟、截止、半帧和停机验证均为离线测试。新版实机通信、物理停止及光学验收仍待完成。
+
+## v0.7.5 历史记录
 
 ## v0.7.5 软件和离线测试通过，实机待验
 

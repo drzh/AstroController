@@ -61,3 +61,30 @@ test('v0.7.4 field trials remain readable without nominating interrupted or timi
  assert.deepEqual(rows.map(r=>r.stopped),[true,false,true,true])
  assert.equal(recommend(rows),null)
 })
+
+test('legacy Android diagnostics archives retain the old timeout semantics',()=>{
+ const dir='docs/acceptance/'
+ const files=readdirSync(dir).filter(name=>name.endsWith('_communication_diagnostics.json'))
+ assert.equal(files.length,9)
+ const totals={ok:0,late:0,timeout:0}
+ for(const file of files){
+  const log=JSON.parse(readFileSync(dir+file))
+  assert.equal(log.appVersion,'0.7.5')
+  assert.equal(log.source,'skyportal')
+  assert.equal(log.queries,log.rows.length)
+  assert.equal(log.timeouts,log.rows.filter(row=>row.timeout).length)
+  for(const row of log.rows){
+   totals[row.status]++
+   assert.equal(row.deltaCounts,0)
+   assert.equal(row.tx,row.axis==='RA'?'3b03201001cc':'3b03201101cb')
+   for(const text of [row.tx,row.echo,row.rx].filter(Boolean)){
+    const wire=Buffer.from(text,'hex')
+    assert.equal(wire[0],0x3b)
+    assert.equal(wire[1]+3,wire.length)
+    assert.equal(wire[4],1)
+    assert.equal(wire.subarray(1).reduce((sum,byte)=>sum+byte,0)%256,0)
+   }
+  }
+ }
+ assert.deepEqual(totals,{ok:715,late:5,timeout:8})
+})

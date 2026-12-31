@@ -1,0 +1,3 @@
+# Preserve the original Windows CSV bytes and treat CRLF as a line ending.
+*.csv -text whitespace=cr-at-eol
+*.pcap binary

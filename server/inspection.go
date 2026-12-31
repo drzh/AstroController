@@ -370,7 +370,7 @@ func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path 
 		if live {
 			x.scanning = true
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		c.Busy, c.cancel = true, cancel
 		// Never hold the session mutex during I/O. A disconnect invalidates
 		// this generation even if a driver returns just after cancellation.

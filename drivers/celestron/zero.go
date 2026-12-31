@@ -67,10 +67,8 @@ func checkExchange(ctx context.Context, c net.Conn, request protocol.Frame, reco
 	if err != nil {
 		return nil, err
 	}
-	timeout := VersionTimeout
+	timeout := ReadOnlyTimeout
 	switch request.Command {
-	case protocol.Position:
-		timeout = CheckedPositionTimeout
 	case 0x06, 0x07:
 		// Packet 171 completes a DEC zero reply after 1.117 s.
 		timeout = DECStopTimeout

@@ -41,6 +41,17 @@ func TestFieldTransactions(t *testing.T) {
 		if b.Late != tc.late || b.Unmatched != 0 || b.Ambiguous != 0 || !b.confirmed(0) || !b.confirmed(1) {
 			t.Fatal(tc.id, b)
 		}
+		if tc.id == "163903_217" {
+			var found bool
+			for _, tx := range b.Transactions {
+				if tx.Kind == "POSITION" && tx.Axis == "DEC" && tx.RTT == 614 && tx.Status == "late" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("614 ms response lost during audit")
+			}
+		}
 		if tc.id == "163710_665" && (len(b.Attempts) != 3 || b.start.RTT != 451 || b.Attempts[0].RTT != 150 || b.Attempts[2].Status != "missing") {
 			t.Fatal(b)
 		}
@@ -157,7 +168,7 @@ func TestDiagnosticWire(t *testing.T) {
 			defer cancel()
 			p.SetDeadline(time.Now().Add(2 * time.Second))
 			done := make(chan mount.ProbeRow, 1)
-			go func() { done <- ProbePosition(ctx, c, mount.DEC) }()
+			go func() { done <- ProbePosition(ctx, c, mount.DEC, 800*time.Millisecond) }()
 			req := make([]byte, 6)
 			if _, err := io.ReadFull(p, req); err != nil || hex.EncodeToString(req) != "3b03201101cb" {
 				t.Fatal(req, err)

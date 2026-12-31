@@ -13,7 +13,7 @@ type passiveDevice struct {
 	hold  bool
 }
 
-func (p *passiveDevice) ProbePosition(ctx context.Context, axis mount.Axis) mount.ProbeRow {
+func (p *passiveDevice) ProbePosition(ctx context.Context, axis mount.Axis, _ time.Duration) mount.ProbeRow {
 	p.calls++
 	if p.hold {
 		<-ctx.Done()
@@ -78,7 +78,7 @@ func TestDiagnosticMotionAndLimits(t *testing.T) {
 	for _, n := range []int{100, 300, 1000} {
 		for _, ms := range []int{500, 1000, 2000} {
 			for _, axes := range []string{"RA", "DEC", "both"} {
-				if !(DiagnosticOptions{n, ms, axes}).valid() {
+				if !(DiagnosticOptions{Rounds: n, Interval: ms, Axes: axes}).valid() {
 					t.Fatal(n, ms, axes)
 				}
 			}
@@ -89,5 +89,20 @@ func TestDiagnosticMotionAndLimits(t *testing.T) {
 	reason := runDiagnostics(t.Context(), dev, &d, func(Diagnostics) {})
 	if reason != "encoder_motion" || d.Queries != 3 || d.Rows[2].Delta != 1 || d.OK != 3 || dev.moves+dev.zeros != 0 {
 		t.Fatal(reason, d)
+	}
+}
+
+func TestDiagnosticHistogramBoundaries(t *testing.T) {
+	rtt := diagnosticStats([]int64{30, 100, 101, 300, 301, 400, 401, 800, 801, 1500, 1501, 3000, 3001})
+	if rtt.Histogram != [7]int{2, 2, 2, 2, 2, 2, 1} || rtt.Median != 401 || rtt.Min != 30 || rtt.Max != 3001 || rtt.P95 != 3001 || rtt.P995 != 3001 {
+		t.Fatal(rtt)
+	}
+	for _, v := range []int{800, 1500, 3000, 5000} {
+		if !(DiagnosticOptions{Rounds: 300, Interval: 1000, Axes: "both", TimeoutMS: v}).valid() {
+			t.Fatal(v)
+		}
+	}
+	if (DiagnosticOptions{Rounds: 300, Interval: 1000, Axes: "both", TimeoutMS: 3001}).valid() {
+		t.Fatal("arbitrary deadline")
 	}
 }

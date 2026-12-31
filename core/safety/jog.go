@@ -327,13 +327,13 @@ func (s *Supervisor) jogWatch(run *jogRun) {
 }
 
 func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZero, sidereal bool, seconds int) {
-	budget := 13 * time.Second
+	budget := 17 * time.Second
 	if sidereal {
-		budget = 16 * time.Second
+		budget = 19 * time.Second
 	}
 	if trackingZero {
 		// Dial, two versions, six positions, two replies and the observation interval.
-		budget = 34 * time.Second
+		budget = 36 * time.Second
 	}
 	ctx, finishChecks := context.WithTimeout(lifetime, budget)
 	defer finishChecks()
