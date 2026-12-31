@@ -22,6 +22,9 @@ func NewJogLink(conn net.Conn) *JogLink {
 	return &JogLink{ZeroProbe: ZeroProbe{Conn: stream}, stream: stream}
 }
 
+// ObserveFrames installs an in-memory sink before the first device exchange.
+func (link *JogLink) ObserveFrames(fn func(mount.JogFrame)) { link.stream.observe = fn }
+
 func (link *JogLink) TrackingZero(ctx context.Context, axis mount.Axis) error {
 	return celestron.TrackingZero(ctx, link.Conn, protocol.RA+byte(axis))
 }
@@ -62,18 +65,28 @@ type jogStream struct {
 	frames  []mount.JogFrame
 	pending []byte
 	lastRX  time.Time
+	observe func(mount.JogFrame)
 }
 
 func (s *jogStream) add(at time.Time, direction string, b []byte) {
-	s.frames = append(s.frames, mount.JogFrame{At: at.UnixMilli(), Recorded: at, Direction: direction, Hex: hex.EncodeToString(b)})
+	frame := mount.JogFrame{At: at.UnixMilli(), Recorded: at, Direction: direction, Hex: hex.EncodeToString(b)}
+	s.frames = append(s.frames, frame)
+	if s.observe != nil && direction != "tx" {
+		s.observe(frame)
+	}
 }
 
 func (s *jogStream) Write(b []byte) (int, error) {
 	s.mu.Lock()
 	index := len(s.frames)
-	s.add(time.Now(), "tx", b)
+	sent := time.Now()
+	s.add(sent, "tx", b)
 	s.mu.Unlock()
 	n, err := s.Conn.Write(b)
+	if n > 0 && s.observe != nil {
+		frame := mount.JogFrame{At: sent.UnixMilli(), Recorded: sent, Direction: "tx", Hex: hex.EncodeToString(b[:n])}
+		s.observe(frame)
+	}
 	if n < len(b) {
 		s.mu.Lock()
 		if n == 0 {

@@ -1,10 +1,12 @@
-import {words,hex,summarize,recommend} from './calibration.mjs'
+import {words,hex,summarize,aggregateCalibration} from './calibration.mjs'
+import {setupReportHistory,setupCalibrationPlan,reportStrings} from './report-history.js'
 import {openLab,configureLab,labInput} from './lab-ui.js'
 import {screenOption} from '/screen.js'
 import {startDesktopInput} from './desktop-input.js'
 
 const $=id=>document.getElementById(id)
 const strings={
+ ...reportStrings,
  diag:['诊断','Link'],diagTitle:['通信诊断','Communication Diagnostics'],
  diagInfo:['仅查位置，每轮各选定轴一次。B 取消查询，不能让电机停转。异常立即物理断电。','One position read per selected axis per round. B cancels reads only. Cut power if motion is unexpected.'],
  diagConsent:['已确认双轴静止、跟踪关闭，且无其他控制端。','Both axes are stationary, tracking is off and other controllers are disconnected.'],
@@ -150,10 +152,16 @@ const strings={
  cap:['已达 10 秒上限。请现场核实停转。','10 s limit reached. Verify a physical stop.'],
  failed:['偏好保存失败','Preference save failed']
 }
-const key=location.hash.slice(1)
-if(key)history.replaceState(null,'',location.pathname)
+let key=location.hash.slice(1)
+try{
+ if(key)sessionStorage.setItem('astro-jog-local-key',key)
+ else key=sessionStorage.getItem('astro-jog-local-key')??''
+}catch{}
+if(location.hash)history.replaceState(null,'',location.pathname)
 let lang='zh',theme='night',token,socket,version,seq=0,online=false
 let desktopJog=false
+let reportWrite={}
+let extraPanel=null
 let state={phase:'locked',versions:[],preflight:[],result:{}}
 const t=id=>{
  const text=strings[id][lang==='zh'?0:1]
@@ -176,12 +184,12 @@ function compareTrials(log){
  const row=summarize(log)
  historyRows.set(row.id,row)
  const rows=Array.from(historyRows.values()).reverse()
- const best=recommend(rows)
+ const best=aggregateCalibration(rows).best
  $('candidate').textContent=t('suggest')+' · '+(best||'—')
  $('history').textContent=''
  for(const r of rows){
   const line=document.createElement('p')
-  line.textContent=[r.source,r.profile,hex(words.get(r.profile)),r.duration.toFixed(3)+' s',values(r),
+  line.textContent=[r.source,r.profile,words.has(r.profile)?hex(words.get(r.profile)):'—',r.duration.toFixed(3)+' s',values(r),
    t('sampleN')+' '+(r.count??0),t(r.stopped?'verified':'incomplete'),r.clean?'':t('excluded')].filter(Boolean).join(' · ')
   $('history').appendChild(line)
  }
@@ -254,6 +262,11 @@ function configureMode(){
  $('switchMode').textContent=t(zeroMode?'returnJog':'tracking')
  $('manual').hidden=zeroMode || siderealMode
  $('zeroPanel').hidden=!zeroMode
+ if(extraPanel){
+  $('manual').hidden=$('siderealPanel').hidden=$('zeroPanel').hidden=true
+ }
+ $('reportHistoryPanel').hidden=extraPanel!=='history'
+ $('calibrationPanel').hidden=extraPanel!=='calibration'
  if(siderealMode){
   setLabel('#arm','trackArm')
   setLabel('#stop','stopTrack')
@@ -341,9 +354,9 @@ function paintSidereal(phase){
  }
  $('word').textContent=wordLabel($('profile').value)
  const stats=sameMode() && state.rateProfile===$('profile').value && state.seconds===Number($('stage').value)?state.trackingStats:null
- const speed=stats?.steadyArcsecPerSec
- $('liveFit').textContent=(speed==null?'—':speed.toFixed(4)+'″/s · '+stats.rateErrorPercent.toFixed(3)+'%')+
-  ' · Δ '+(stats?.positions?.length?stats.cumulativeErrorArcsec.toFixed(2)+'″':'—')+' · n='+(stats?.sampleCount??0)
+ const speed=stats?.robustArcsecPerSec??stats?.steadyArcsecPerSec
+ $('liveFit').textContent=(speed==null?'—':speed.toFixed(4)+'″/s · '+((speed-15.041067)/15.041067*100).toFixed(3)+'%')+
+  ' · Δ '+(stats?.positions?.length?stats.cumulativeErrorArcsec.toFixed(2)+'″':'—')+' · n='+(stats?.sampleCount??0)+(stats?' · '+t(stats.measurementQuality)+' · RTT '+(stats.positions?.at(-1)?.rttMs??'—')+' ms':'')
  if(phase==='locked' && !state.reason)$('note').textContent=t('stageInfo')
  $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
  const current=sameMode()?state:null
@@ -405,12 +418,18 @@ function paintManual(phase,busy){
 function paint(){
  const phase=!online?'offline':sameMode()?state.phase:'locked'
  document.body.dataset.phase=online && state.diagnostics?state.phase:phase
+ const history=$('reportHistory')
+ if(reportWrite.status && strings[reportWrite.status])history.title=t(reportWrite.status)
+ const savedLabel={recording:'savingShort',saved:'savedShort',save_failed:'failedShort'}[reportWrite.status]
+ history.textContent=t('historyShort')+(savedLabel?' · '+t(savedLabel):'')
  const ms=state.remainingMs
  $('timer').textContent=ms>0?(ms/1000).toFixed(1)+' s':''
  const windowMs=phase==='ready'?15000:phase==='observing'?5000:siderealMode?Number($('stage').value)*1000:10000
  $('bar').style.width=(ms>0?Math.min(100,100*ms/windowMs):0)+'%'
  const busy=waiting || engaged()
- $('arm').disabled=!online || busy || state.phase==='fault' || observedProblem()
+ $('reportHistory').disabled=!online || busy
+ $('calibrationPlan').disabled=!online || busy || state.phase==='fault'
+ $('arm').disabled=!online || Boolean(extraPanel) || busy || state.phase==='fault' || observedProblem()
  $('siderealMode').disabled=$('switchMode').disabled=$('arm').disabled
  $('openLab').disabled=$('arm').disabled
  $('openDiag').disabled=$('arm').disabled && !state.diagnostics
@@ -425,7 +444,8 @@ function paint(){
  if(siderealMode)paintSidereal(phase)
  else if(zeroMode)paintZero(phase)
  else paintManual(phase,busy)
- if(state.powerCycleRequired)$('note').textContent=t('cutPower')
+ if(reportWrite.status==='save_failed')$('note').textContent+=' '+t('save_failed')
+ if(state.powerCycleRequired)$('note').textContent=t('cutPower')+(reportWrite.status==='save_failed'?' '+t('save_failed'):'')
  if(phase==='locked' && sameMode() && firmwareNote())$('note').textContent=firmwareNote()
  for(const b of arrows){
   const down=active?.direction===b.dataset.dir
@@ -658,7 +678,14 @@ function updateReport(){
  if(siderealMode && log.result.attempted)compareTrials(log)
  paint()
 }
-$('movement').onchange=$('stopped').onchange=updateReport
+$('movement').onchange=$('stopped').onchange=()=>{
+ updateReport()
+ if(!reportWrite.id || engaged() || state.diagnostics)return
+ const {observation}=JSON.parse($('log').textContent)
+ api('reports/observation?id='+encodeURIComponent(reportWrite.id),observation).catch(()=>{
+  $('reportNote').textContent=t('save_failed')
+ })
+}
 function reportSummary(){
  const title=[t('report'),siderealMode?t('sidereal'):zeroMode?t('tracking'):t('rate')+' '+state.rate]
  if(state.direction)title.push(state.direction.toUpperCase())
@@ -802,6 +829,7 @@ async function init(){
     online=true
    }catch{socket.close();return}
   }
+  reportWrite=data.reportWrite??{}
   const next=data.jog
   if(next.phase==='ready' && state.phase!=='ready')neutral=!physical
   if(!['ready','starting','held','tracking'].includes(next.phase))clearHold()
@@ -816,6 +844,28 @@ async function init(){
   state=next
   translate()
  }
+}
+function showPanel(panel){
+ extraPanel=panel
+ document.body.classList.toggle('extra-open',Boolean(panel))
+ translate()
+}
+const reportHistory=setupReportHistory({$,t,token:()=>token,desktop:()=>desktopJog,downloadFile,close:()=>showPanel(null)})
+$('reportHistory').onclick=()=>{
+ if($('reportHistory').disabled)return
+ showPanel('history')
+ reportHistory.refresh()
+}
+setupCalibrationPlan({$,t,apply:(profile,seconds)=>{
+ if(!usable() || engaged() || state.phase==='fault' || extraPanel!=='calibration')return
+ $('profile').value=profile
+ $('stage').value=String(seconds)
+ showPanel(null)
+},close:()=>showPanel(null)})
+$('calibrationPlan').onclick=()=>{
+ if($('calibrationPlan').disabled)return
+ showPanel('calibration')
+ $('calibrationKind').dispatchEvent(new Event('change'))
 }
 init().catch(disconnected)
 

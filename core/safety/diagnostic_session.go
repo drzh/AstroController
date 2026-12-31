@@ -13,6 +13,7 @@ type diagnosticSession struct {
 	open            OpenDiagnostics
 	wait            func(context.Context, time.Duration) bool
 	publish         func(Diagnostics)
+	onRead          func(DiagnosticRead)
 	link            mount.DiagnosticProbe
 	first           [2]*uint32
 	samples         []int64
@@ -143,8 +144,12 @@ func (s *diagnosticSession) read(ctx context.Context, axis mount.Axis, round int
 		}
 		row.Delta = (int(*row.Count)-int(*s.first[axis])+(1<<23))&0xffffff - (1 << 23)
 	}
-	d.Rows = append(d.Rows, DiagnosticRead{ProbeRow: row, ConnectionGeneration: d.ConnectionGeneration, LogicalQuery: d.Queries,
-		Round: round, Kind: kind, Event: event, Attempt: attempt})
+	record := DiagnosticRead{ProbeRow: row, ConnectionGeneration: d.ConnectionGeneration, LogicalQuery: d.Queries,
+		Round: round, Kind: kind, Event: event, Attempt: attempt}
+	d.Rows = append(d.Rows, record)
+	if s.onRead != nil {
+		s.onRead(record)
+	}
 	return row
 }
 

@@ -103,3 +103,17 @@ test('v0.7.6 hard deadlines keep late replies and partial frames distinct',()=>{
  }
  assert.equal(logs[2].rows.at(-1).remainingHex,'3b0610')
 })
+
+test('multi-run calibration keeps close candidates tied and rejects simulation',async()=>{
+ const {aggregateCalibration,predictWord,predictRates}=await import('../web/jog/calibration.mjs')
+ const row=(id,profile,rate,source='skyportal')=>({id,profile,rate,source,clean:true,modern:true,duration:119.9,uncertainty:.002})
+ const a=row(1,'Calibration A',15.0400)
+ const simulation=row(4,'Calibration C',15.041067,'simulation')
+ assert.equal(aggregateCalibration([a,simulation]).best,null)
+ const chosen=[a,row(2,'Calibration A',15.0403),simulation]
+ assert.equal(aggregateCalibration(chosen).best,'Calibration A')
+ assert.equal(aggregateCalibration([...chosen,row(5,'Calibration B',15.0410),row(6,'Calibration B',15.0412)]).indistinct,true)
+ assert.equal(aggregateCalibration([...chosen,a]).summaries.find(r=>r.profile==='Calibration A').count,2)
+ assert.equal(Math.round(predictWord(14.929)),15402)
+ assert.deepEqual(predictRates().map(p=>p.word),[15287,15400,15401,15402])
+})

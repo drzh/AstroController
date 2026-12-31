@@ -116,3 +116,7 @@ func InterruptJog() {
 		current.app.InterruptJog()
 	}
 }
+
+func ImportJogReport(dir string, data []byte) error {
+	return server.ImportJogReport(filepath.Join(dir, "jog", "reports"), data)
+}

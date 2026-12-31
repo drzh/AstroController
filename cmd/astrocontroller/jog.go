@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -84,9 +85,24 @@ func desktopPortalOpener(name string, timeout time.Duration) transport.Open {
 	}
 }
 
-func serveDesktopJog(l net.Listener, dir, nic string) error {
+func defaultReportDir(config string) (string, error) {
+	if runtime.GOOS != "linux" {
+		return filepath.Join(config, "jog", "reports"), nil
+	}
+	base := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		base = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(base, "AstroController", "reports"), nil
+}
+
+func serveDesktopJog(l net.Listener, dir, nic, reports string) error {
 	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
-	app, err := server.NewJogWithDiagnostics(port, filepath.Join(dir, "jog", "preferences.json"),
+	app, err := server.NewJogWithReports(port, filepath.Join(dir, "jog", "preferences.json"), reports,
 		desktopPortalOpener(nic, 2500*time.Millisecond), desktopPortalOpener(nic, 3*time.Second))
 	if err != nil {
 		return err

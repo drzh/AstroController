@@ -100,6 +100,7 @@ func (f deviceFile) valid() bool {
 // a fixed SkyPortal connector. Profile addresses never enter the connector.
 type inspection struct {
 	jog           *safety.Supervisor
+	reports       *reportStore
 	jogSimulation bool
 	desktopJog    bool
 	check         safety.ZeroCheck
@@ -226,14 +227,20 @@ func (x *inspection) socket(ctx context.Context, ws *websocket.Conn, id string) 
 func (s *Server) inspectionAPI(w http.ResponseWriter, r *http.Request, id, path string) {
 	x := s.inspect
 	x.mu.Lock()
-	if x.jog != nil && path == "diagnostic-report" {
+	if x.jog != nil && (path == "diagnostic-report" || path == "reports" || strings.HasPrefix(path, "reports/")) {
 		authorized := x.clients[id] != nil
 		x.mu.Unlock()
 		if !authorized {
 			fail(w, 401, "unauthorized")
 			return
 		}
-		x.diagnosticExport(w, r)
+		if path == "diagnostic-report" {
+			x.diagnosticExport(w, r)
+		} else {
+			st := x.jog.JogStatus()
+			active := st.Phase != "locked" && st.Phase != "done" && st.Phase != "fault"
+			x.reports.serve(w, r, path, active)
+		}
 		return
 	}
 	defer x.mu.Unlock()

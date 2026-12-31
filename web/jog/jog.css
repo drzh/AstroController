@@ -146,3 +146,17 @@ body.fallback main{pointer-events:none}
 #diagStop{background:#ff514c;color:#250104}
 #diagStatus{color:var(--act)}
 @media(max-height:420px){#diagDialog[open]{gap:5px}#diagDialog select{padding:3px}}
+
+.extraPanel{min-width:0;min-height:0;overflow:auto;padding:.5em .7em;background:var(--surface);border-radius:8px}
+.extraPanel .filters{flex-wrap:wrap;justify-content:flex-start;margin:.35em 0}
+.extraPanel .filters select{max-width:100%}
+#historyList label{align-items:flex-start}
+#historyList button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#historyChart{width:100%;height:auto;background:#13151b;display:block}
+#historyDetail,#historyComparison{margin:.5em 0}
+#calibrationSteps button{display:block;width:100%;text-align:left;margin:.25em 0}
+#trackRate button,#reportHistory{padding:.25em .45em}
+#liveFit{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+.extra-open .panels{min-height:0;grid-template-rows:minmax(0,1fr)}
+@media(max-width:560px){.extra-open .panels{grid-template-rows:auto minmax(0,1fr)}}

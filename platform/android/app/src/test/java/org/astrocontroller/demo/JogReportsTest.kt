@@ -61,6 +61,18 @@ class JogReportsTest {
         assertEquals(2, File(cache.root, "jog-reports").listFiles()?.size)
     }
 
+    @Test fun historyAttachmentsSupportJsonAndCsvWithoutChangingTheOriginal() {
+        val original = cache.newFile("persistent-snapshot.json").apply { writeText("{\"phase\":\"fault\"}") }
+        val reports = JogReports(cache.root)
+        for (csv in listOf(false, true)) {
+            val attachment = original.inputStream().use { reports.saveHistory(it, "sidereal_north", start, csv, zone) }
+            val ext = if (csv) "csv" else "json"
+            assertEquals("AstroController_20261229_203041_650_sidereal_north.$ext", attachment.name)
+            assertArrayEquals(original.readBytes(), reports.resolve(attachment.name).readBytes())
+            assertNotEquals(original.canonicalPath, attachment.canonicalPath)
+        }
+    }
+
     @Test fun longSimulationReport() {
         val reports = JogReports(cache.root)
         val log = "x".repeat(100000)

@@ -1,5 +1,9 @@
 # Windows 和 Linux Jog
 
+## 历史报告和校准
+
+在历史页下载报告或导入旧版文件。默认按 Windows 用户应用数据目录或 Linux XDG 数据目录保存。使用 `--config-dir` 时保存在所选目录内。 [报告](PERSISTENT_REPORTS.md) · [校准](CALIBRATION_LAB.md)
+
 ## v0.7.8 停止检查
 
 桌面和 Android 共享停止回执及编码器验证。收到可靠的双轴零速回执后测量位置，再约 1、3、5、10 秒复测。回执未确认、缺少回复或任一轴变化时显示断电提示。保持独立物理断电可用。 [停止验证](SAFE_STOP_VERIFICATION.md)

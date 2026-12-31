@@ -145,3 +145,39 @@ func TestTrackingLongRTTSensitivity(t *testing.T) {
 		t.Fatal("fit did not include the slow samples")
 	}
 }
+
+func TestCalibrationQualityKnownRatesAcrossWrap(t *testing.T) {
+	before := [2]*mount.JogPosition{{Count: 0xfffffc}, {}}
+	for _, rate := range []float64{14.929, 15.041067} {
+		for _, asymmetric := range []bool{false, true} {
+			var rows []mount.TrackingSample
+			rng := rand.New(rand.NewSource(79))
+			for i := int64(0); i < 24; i++ {
+				sent := 500 + i*5000
+				rtt := int64(60)
+				latch := sent + 15
+				if asymmetric {
+					rtt = 100 + rng.Int63n(2901)
+					latch = sent + 50 // The downlink varies independently of the uplink.
+				}
+				count := uint32(int64(before[0].Count)+int64(math.Round(rate*float64(latch)/1000*(1<<24)/1296000))) & 0xffffff
+				rows = append(rows, mount.TrackingSample{Axis: "RA", ElapsedMS: sent + rtt, RTTMS: rtt, Count: count},
+					mount.TrackingSample{Axis: "DEC", ElapsedMS: sent + rtt + 20, RTTMS: 20})
+			}
+			stats := measureTracking(mount.JogResult{Samples: &rows, CommandIntervalMS: 119900}, before)
+			q := stats.Calibration
+			if q.SpanMS < 100000 || q.Uncertainty == nil || q.Weighted == nil || q.HourlyError == nil ||
+				stats.Points[0].Unwrapped <= int(before[0].Count) || math.Abs(*stats.Latency.Request-rate) > .0015 {
+				t.Fatal(rate, asymmetric, stats, q)
+			}
+			if asymmetric {
+				if stats.Quality != "degraded" || stats.RecommendationEligible || q.LatencyBins[3] == 0 ||
+					q.Excluded["high_rtt_low_latency_fit"] == 0 || *q.Uncertainty < math.Abs(*stats.Latency.Request-*stats.Steady) {
+					t.Fatal(q, stats)
+				}
+			} else if stats.Quality != "excellent" || !stats.RecommendationEligible || math.Abs(*stats.Robust-rate) > .001 {
+				t.Fatal(stats, q)
+			}
+		}
+	}
+}

@@ -1,5 +1,11 @@
 # AstroController
 
+## v0.7.9 · 2026-12-31
+
+- Journal and save Jog reports automatically. Review, import, compare and export from persistent history.
+- Add supervised calibration plans and classify timing sensitivity, encoder residuals and repeat-run uncertainty.
+- Keep the existing start, lease, stop, retry and encoder verification gates for every calibration trial.
+
 ## v0.7.8 · 2026-12-31
 
 - Bound tracking shutdown to a separate three-second stop window. Attribute eligible identical zero retries as one axis-level ACK and lock out ambiguous stops.

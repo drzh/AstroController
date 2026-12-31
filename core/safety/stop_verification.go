@@ -42,6 +42,7 @@ func (s *Supervisor) publishVerificationLocked(status string, begin time.Time, c
 		Status: status, ElapsedMS: s.now().Sub(begin).Milliseconds(), Total: len(stopCheckOffsets),
 		Checks: append([]StopCheck(nil), checks...),
 	}
+	s.jog.report("verification")
 }
 
 func (s *Supervisor) finishVerification(status string, begin time.Time) {

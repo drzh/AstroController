@@ -1,6 +1,9 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# AstroController v0.7.8
+# AstroController v0.7.9
+
+
+Jog saves reports in application data during supervised trials. Open **History** to review, share or compare completed and interrupted runs. The **Sidereal Calibration** plan selects profiles and durations for manual confirmation. [Reports](docs/PERSISTENT_REPORTS.md) · [Calibration](docs/CALIBRATION_LAB.md)
 
 Stationary diagnostics can reconnect after a lost or invalid reply. A fresh connection verifies RA and DEC before repeating the interrupted read. The report records connection generations and recovery attempts. Up to 3000 rounds are available. Follow the [field steps](docs/ANDROID.md) for stop verification.
 
@@ -58,7 +61,7 @@ On v0.6.7, the stationary CG-5 returned both tracking-zero acknowledgements. All
 
 ## Real manual control
 
-1. Check for v0.7.8 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
+1. Check for v0.7.9 beside the logo on the [Jog home screen](docs/jog-071.png). Remove the tube and counterweights. Check clearance for both axes and cables. Verify the mount is stationary with tracking off. Close other controllers and verify your hotspot.
 2. Select a rate from 1 to 9. For the first trial, use a brief press at the default rate 6. Tap **Prepare jog**. Review the [on-site checklist](docs/jog-confirm.png) and confirm every item with one selection below the list. Both MC 5.07 versions, manual zero replies and baseline readings must pass before [Ready to jog](docs/jog-ready.png).
 3. Within 15 seconds, hold one arrow or hold L2 first and then press the D-pad. Left/right request RA−/RA+ and up/down request DEC+/DEC−. Jog rechecks the chosen motor before issuing one single-axis command. The hold limit is 10 seconds and the input timeout is 500 ms. Jog stop clears manual rates only.
 4. Release, press B or tap **STOP JOG** to request manual zero on the active motor first and then the other. **Cut physical power immediately if motion is unexpected or stopping is uncertain.** Missing start or stop replies [lock the session](docs/jog-fault.png).

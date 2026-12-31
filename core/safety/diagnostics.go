@@ -125,17 +125,22 @@ func (s *Supervisor) beginDiagnostics(in JogInput, now time.Time) error {
 	j.run = run
 	initial := d
 	j.state = JogState{Generation: j.state.Generation + 1, Phase: "diagnosing", Motion: "UNKNOWN", ArmedAt: now.UnixMilli(), Diagnostics: &initial}
+	j.report("begin")
 	go s.diagnosticWorker(ctx, run, d)
 	return nil
 }
 
 func (s *Supervisor) diagnosticWorker(ctx context.Context, run *jogRun, d Diagnostics) {
 	diagnostic := diagnosticSession{
-		report: &d, open: s.jog.openDiagnostics, wait: diagnosticWait,
+		report: &d, open: s.jog.openDiagnostics, wait: diagnosticWait, onRead: s.jog.reportDiagnostic,
 		publish: func(progress Diagnostics) {
 			progress.Rows, progress.RecoveryEvents = nil, nil
 			s.mu.Lock()
+			previous := s.jog.state.Diagnostics
 			s.jog.state.Diagnostics = &progress
+			if previous.RecoveryStatus != progress.RecoveryStatus || previous.RecoveryAttempt != progress.RecoveryAttempt {
+				s.jog.report("recovery_progress")
+			}
 			s.mu.Unlock()
 		},
 	}
@@ -155,6 +160,7 @@ func (s *Supervisor) diagnosticWorker(ctx context.Context, run *jogRun, d Diagno
 	}
 	j.state.Reason = reason
 	j.state.Generation++
+	j.report("finish")
 	j.run = nil
 	close(run.done)
 }

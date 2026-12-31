@@ -49,7 +49,7 @@
    <option value="120">120 s</option><option value="300">300 s</option>
   </select></div>
   <div class="row"><select id="profile" aria-label="速率 / Rate"></select><output id="word"></output></div>
-  <div class="row" id="trackRate"><span data-i="targetRate"></span><b>RA +15.041067″/s · DEC 0</b></div>
+  <div class="row" id="trackRate"><button id="calibrationPlan" data-i="calibrationTitle" disabled></button><b>RA +15.041067″/s · DEC 0</b></div>
   <div class="row" id="stopVerifyRow" hidden><span data-i="stopProgress"></span><output id="stopChecks">—</output></div>
   <div class="boards">
    <div class="row"><span data-i="runDelta"></span><output id="runCounts">—</output></div>
@@ -72,9 +72,47 @@
   </div>
   <p data-i="zeroCaution"></p>
  </section>
+ <section id="reportHistoryPanel" class="extraPanel" hidden>
+  <div class="row"><h2 data-i="historyTitle"></h2><button id="historyClose" data-i="close"></button></div>
+  <div class="row filters">
+   <select id="historyType" aria-label="测试类型 / Test type"></select>
+   <select id="historyProfile" aria-label="速率 / Rate profile"></select>
+  </div>
+  <div class="row filters">
+   <button id="historyRefresh" data-i="historyRefresh"></button>
+   <button id="historyImport" data-i="historyImport"></button>
+   <input type="file" id="historyFile" accept=".json,.txt,application/json,text/plain" hidden>
+   <button id="historyCompare" data-i="calibrationCompare"></button>
+  </div>
+  <output id="historyMessage" role="status"></output>
+  <div id="historyList"></div>
+  <div id="historyDetail" hidden>
+   <output id="historySummary"></output>
+   <canvas id="historyChart" width="620" height="480" hidden></canvas>
+   <div class="row filters">
+    <a id="historyJSON" href="/share?history-json">JSON</a>
+    <a id="historyCSV" href="/share?history-csv">CSV</a>
+    <button id="historyDelete" data-i="historyDelete"></button>
+   </div>
+  </div>
+  <div id="historyComparison"></div>
+ </section>
+ <section id="calibrationPanel" class="extraPanel" hidden>
+  <div class="row"><h2 data-i="calibrationTitle"></h2><button id="calibrationClose" data-i="close"></button></div>
+  <p data-i="calibrationManual"></p>
+  <div class="row filters">
+   <select id="calibrationKind" aria-label="校准计划 / Calibration plan">
+    <option value="screen"></option><option value="precision"></option><option value="final"></option>
+   </select>
+   <select id="calibrationCandidate" aria-label="候选速率 / Candidate"></select>
+  </div>
+  <div id="calibrationSteps"></div>
+  <p data-i="calibrationPrediction"></p>
+  <div id="calibrationModel"></div>
+ </section>
 </div>
 <footer>
- <div><b data-i="unknown"></b><p data-i="warning"></p><button id="recover" data-i="recover" hidden></button></div>
+ <div><b data-i="unknown"></b> <button id="reportHistory" data-i="historyShort" disabled></button><p data-i="warning"></p><button id="recover" data-i="recover" hidden></button></div>
  <button id="stop" data-i="stop">停止点动 · B</button>
 </footer>
 </main>

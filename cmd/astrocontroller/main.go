@@ -52,7 +52,8 @@ func main() {
 	if *minor > 99 || *delay < 0 || *delay > 4*time.Second {
 		log.Fatal("invalid simulator options")
 	}
-	if *dir == "" {
+	usingDefaultDir := *dir == ""
+	if usingDefaultDir {
 		base, err := os.UserConfigDir()
 		if err != nil {
 			log.Fatal(err)
@@ -60,7 +61,15 @@ func main() {
 		*dir = filepath.Join(base, "AstroController")
 	}
 	if *jog {
-		if err := serveDesktopJog(listen(*port), *dir, *nic); err != nil {
+		reportDir := filepath.Join(*dir, "jog", "reports")
+		if usingDefaultDir {
+			var err error
+			reportDir, err = defaultReportDir(*dir)
+			if err != nil {
+				log.Fatal(err)
+			}
+		}
+		if err := serveDesktopJog(listen(*port), *dir, *nic, reportDir); err != nil {
 			log.Fatal(err)
 		}
 		return

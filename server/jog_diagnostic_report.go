@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"astrocontroller/core/safety"
 )
@@ -59,9 +60,9 @@ func writeDiagnosticCSV(w io.Writer, d diagnosticReport) error {
 	}
 	record := func(kind string, fields map[string]string) error {
 		row := make([]string, len(columns))
-		row[0], row[1], row[2], row[3] = kind, strconv.Itoa(d.Schema), d.Source, strconv.FormatInt(d.ArmedAt, 10)
+		row[0], row[1], row[2], row[3] = safeCSVText(kind), strconv.Itoa(d.Schema), safeCSVText(d.Source), strconv.FormatInt(d.ArmedAt, 10)
 		for i, key := range columns[4:] {
-			row[i+4] = fields[key]
+			row[i+4] = safeCSVText(fields[key])
 		}
 		return out.Write(row)
 	}
@@ -107,4 +108,16 @@ func writeDiagnosticCSV(w io.Writer, d diagnosticReport) error {
 	}
 	out.Flush()
 	return out.Error()
+}
+
+// Imported text stays inert when a CSV is opened by a spreadsheet.
+func safeCSVText(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || !strings.ContainsRune("=+-@", rune(trimmed[0])) {
+		return value
+	}
+	if _, err := strconv.ParseFloat(trimmed, 64); err == nil {
+		return value
+	}
+	return "'" + value
 }

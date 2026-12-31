@@ -94,12 +94,14 @@ type JogState struct {
 }
 
 type jogControl struct {
-	setInterlock    func(bool) error
-	state           JogState
-	open            OpenJog
-	openDiagnostics OpenDiagnostics
-	run             *jogRun
-	closed          bool
+	setInterlock     func(bool) error
+	reportEvent      func(JogState, string)
+	reportDiagnostic func(DiagnosticRead)
+	state            JogState
+	open             OpenJog
+	openDiagnostics  OpenDiagnostics
+	run              *jogRun
+	closed           bool
 }
 
 type jogRun struct {
@@ -122,6 +124,17 @@ func (s *Supervisor) ConfigureJogInterlock(active bool, write func(bool) error) 
 		s.jog.state.Phase = "fault"
 		s.jog.state.Reason = "unconfirmed"
 		s.jog.state.PowerCycleRequired = true
+	}
+}
+
+// ConfigureJogReports installs memory-only observers before serving clients.
+func (s *Supervisor) ConfigureJogReports(state func(JogState, string), diagnostic func(DiagnosticRead)) {
+	s.jog.reportEvent, s.jog.reportDiagnostic = state, diagnostic
+}
+
+func (j *jogControl) report(kind string) {
+	if j.reportEvent != nil {
+		j.reportEvent(j.state, kind)
 	}
 }
 
@@ -166,6 +179,7 @@ func (s *Supervisor) haltJogLocked(reason string) {
 	j.state.Generation++
 	close(j.run.stop)
 	j.run.cancel() // Stop writes run independently of this context.
+	j.report("stop_requested")
 }
 
 func (s *Supervisor) HaltJog(reason string) {
@@ -266,6 +280,7 @@ func (s *Supervisor) JogInput(in JogInput) error {
 		}
 		j.state = JogState{TransactionGeneration: j.state.Generation + 1, Phase: "checking", RateProfile: in.RateProfile, Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
+		j.report("begin")
 		go s.jogWorker(ctx, run, trackingZero, sidereal, in.Seconds)
 		go s.jogWatch(run)
 		return nil
@@ -397,6 +412,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		default:
 			j.state.Phase = "locked"
 		}
+		j.report("finish")
 		j.run = nil
 		close(run.done)
 	}()
@@ -467,6 +483,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		return
 	}
 	s.jog.state.Phase = "ready"
+	s.jog.report("ready")
 	s.jog.state.Generation++
 	s.limit = s.now().Add(jogReadyWindow)
 	s.mu.Unlock()
@@ -528,6 +545,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 			if sidereal {
 				s.jog.state.Phase = "tracking"
 			}
+			s.jog.report("started")
 		}
 	}
 	if sidereal {

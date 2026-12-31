@@ -18,7 +18,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-const Version = "0.7.8"
+const Version = "0.7.9"
 
 type Server struct {
 	sup        *safety.Supervisor
@@ -363,6 +363,7 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Shutdown() {
 	if s.inspect != nil && s.inspect.jog != nil {
 		s.inspect.jog.CloseJog()
+		s.inspect.reports.flush()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -48,6 +48,25 @@ internal fun diagnosticShareIntent(context: Context, port: Int, token: String, a
     }
 }
 
+internal fun historyShareIntent(context: Context, port: Int, token: String, id: String,
+                                scenario: String, armedAt: Long, csv: Boolean): Intent {
+    require(port in 1..65535 && token.isNotBlank() && Regex("([A-Z2-7]{26}|import-[a-f0-9]{64})").matches(id))
+    val format = if (csv) "csv" else "json"
+    val url = URL("http://127.0.0.1:$port/api/v1/reports/file?id=$id&format=$format")
+    val connection = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+    try {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 3000
+        connection.readTimeout = 10000
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        check(connection.responseCode == 200)
+        val file = connection.inputStream.use { JogReports(context.cacheDir).saveHistory(it, scenario, armedAt, csv) }
+        return shareFile(context, file)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private fun shareFile(context: Context, file: File): Intent {
     val uri = Uri.Builder().scheme("content").authority(context.packageName + ".reports")
         .appendPath(file.name).build()

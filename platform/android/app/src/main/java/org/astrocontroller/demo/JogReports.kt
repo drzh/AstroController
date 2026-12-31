@@ -14,7 +14,8 @@ internal class JogReports(cache: File) {
     private val directory = File(cache, "jog-reports")
     private val allowed = Regex("AstroController_[0-9]{8}_[0-9]{6}_[0-9]{3}_(tracking_zero|jog_once|sidereal_north|tracking_lab)(_[0-9]+)?[.]txt")
     private val diagnostic = Regex("AstroController_[0-9]{8}_[0-9]{6}_[0-9]{3}_communication_diagnostics(_[0-9]+)?[.](json|csv)")
-    private fun valid(name: String) = allowed.matches(name) || diagnostic.matches(name)
+    private val history = Regex("AstroController_[0-9]{8}_[0-9]{6}_[0-9]{3}_(tracking_zero|jog_once|sidereal_north|tracking_lab|communication_diagnostics)(_[0-9]+)?[.](json|csv)")
+    private fun valid(name: String) = allowed.matches(name) || diagnostic.matches(name) || history.matches(name)
     private val format = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS", Locale.ROOT)
 
     fun save(log: String, scenario: String, armedAt: Long, zone: ZoneId = ZoneId.systemDefault(), csv: Boolean = false): File {
@@ -26,9 +27,12 @@ internal class JogReports(cache: File) {
         return saveFile(scenario, armedAt, zone, extension) { it.writeText(log, Charsets.UTF_8) }
     }
 
-    fun saveDiagnostic(input: InputStream, armedAt: Long, csv: Boolean, zone: ZoneId = ZoneId.systemDefault()): File {
+    fun saveDiagnostic(input: InputStream, armedAt: Long, csv: Boolean, zone: ZoneId = ZoneId.systemDefault()): File =
+        saveHistory(input, "communication_diagnostics", armedAt, csv, zone)
+
+    fun saveHistory(input: InputStream, scenario: String, armedAt: Long, csv: Boolean, zone: ZoneId = ZoneId.systemDefault()): File {
         require(armedAt > 0)
-        return saveFile("communication_diagnostics", armedAt, zone, if (csv) "csv" else "json") { file ->
+        return saveFile(scenario, armedAt, zone, if (csv) "csv" else "json") { file ->
             file.outputStream().buffered().use { output ->
                 val buffer = ByteArray(16 * 1024)
                 var total = 0L

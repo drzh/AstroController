@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 
 	"astrocontroller/core/mount"
@@ -30,6 +31,10 @@ func NewJog(port, path string, open transport.Open) (*Server, error) {
 
 // Separate connectors keep diagnosis dial and recovery policy out of motion.
 func NewJogWithDiagnostics(port, path string, open, openDiagnostics transport.Open) (*Server, error) {
+	return NewJogWithReports(port, path, filepath.Join(filepath.Dir(path), "reports"), open, openDiagnostics)
+}
+
+func NewJogWithReports(port, path, reports string, open, openDiagnostics transport.Open) (*Server, error) {
 	if open == nil || openDiagnostics == nil {
 		return nil, errors.New("missing jog connector")
 	}
@@ -45,12 +50,16 @@ func NewJogWithDiagnostics(port, path string, open, openDiagnostics transport.Op
 	if err != nil {
 		return nil, err
 	}
+	store := newReportStore(reports)
+	app.inspect.reports = store
 	app.inspect.jog = safety.NewJog(time.Now, func(ctx context.Context) (mount.JogDevice, error) {
 		c, err := open(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return drivers.NewJogLink(c), nil
+		device := drivers.NewJogLink(c)
+		device.ObserveFrames(store.frame)
+		return device, nil
 	})
 	app.inspect.jog.ConfigureDiagnostics(func(ctx context.Context) (mount.DiagnosticProbe, error) {
 		c, err := openDiagnostics(ctx)
@@ -59,6 +68,7 @@ func NewJogWithDiagnostics(port, path string, open, openDiagnostics transport.Op
 		}
 		return drivers.NewDiagnosticLink(c), nil
 	})
+	app.inspect.jog.ConfigureJogReports(store.state, store.row)
 	guard := path + ".motion"
 	active := false
 	stored, err := os.ReadFile(guard)
@@ -79,6 +89,7 @@ func NewSimulatedJog(port, path string, open transport.Open) (*Server, error) {
 	app, err := NewJog(port, path, open)
 	if err == nil {
 		app.inspect.jogSimulation = true
+		app.inspect.reports.simulation = true
 	}
 	return app, err
 }
@@ -255,9 +266,11 @@ func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	var old safety.JogState
+	var oldWrite reportProgress
 	for {
 		st := x.jog.JogStatus()
-		if st != old {
+		write := x.reports.status()
+		if st != old || write != oldWrite {
 			writeCtx, stop := context.WithTimeout(ctx, 400*time.Millisecond)
 			report := describeJog(st)
 			if report.Diagnostics != nil {
@@ -269,12 +282,12 @@ func (x *inspection) jogSocket(parent context.Context, ws *websocket.Conn) {
 			if x.jogSimulation {
 				report.Source = "simulation"
 			}
-			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": report, "appVersion": Version, "desktopJog": x.desktopJog})
+			err := wsjson.Write(writeCtx, ws, map[string]any{"jog": report, "appVersion": Version, "desktopJog": x.desktopJog, "reportWrite": write})
 			stop()
 			if err != nil {
 				return
 			}
-			old = st
+			old, oldWrite = st, write
 		}
 		select {
 		case <-ctx.Done():

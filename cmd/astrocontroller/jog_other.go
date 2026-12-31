@@ -7,6 +7,8 @@ import (
 	"net"
 )
 
-func serveDesktopJog(net.Listener, string, string) error {
+func serveDesktopJog(net.Listener, string, string, string) error {
 	return errors.New("desktop Jog supports Linux and Windows")
 }
+
+func defaultReportDir(config string) (string, error) { return config, nil }

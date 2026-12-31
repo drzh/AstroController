@@ -11,6 +11,8 @@ import (
 )
 
 type trackingPoint struct {
+	RTTMS     int64   `json:"rttMs"`
+	Unwrapped int     `json:"unwrappedCount"`
 	HighRTT   bool    `json:"highRtt"`
 	Axis      string  `json:"axis"`
 	ElapsedMS int64   `json:"elapsedMs"`
@@ -36,29 +38,30 @@ type latency struct {
 }
 
 type trackingStats struct {
-	HighRatio              float64         `json:"highRttRatio"`
-	ValidSamples           int             `json:"validSampleCount"`
-	RecommendationEligible bool            `json:"recommendationEligible"`
-	LowRTT                 *timestampFits  `json:"withoutHighRtt,omitempty"`
-	Quality                string          `json:"measurementQuality"`
-	Robust                 *float64        `json:"robustArcsecPerSec,omitempty"`
-	RobustRMS              *float64        `json:"robustFitRmsArcsec,omitempty"`
-	RobustError            *float64        `json:"robustRateErrorArcsecPerSec,omitempty"`
-	Sensitivity            *float64        `json:"fitSensitivityArcsecPerSec,omitempty"`
-	Points                 []trackingPoint `json:"positions"`
-	Steady                 *float64        `json:"steadyArcsecPerSec,omitempty"`
-	Delay                  *float64        `json:"estimatedStartupMs,omitempty"`
-	Motion                 *float64        `json:"estimatedMotionMs,omitempty"`
-	RateError              float64         `json:"rateErrorArcsecPerSec"`
-	Percent                float64         `json:"rateErrorPercent"`
-	Startup                float64         `json:"startupOffsetArcsec"`
-	RMS                    float64         `json:"fitResidualRmsArcsec"`
-	Max                    float64         `json:"maxResidualArcsec"`
-	Count                  int             `json:"sampleCount"`
-	Anomalies              int             `json:"anomalyCount"`
-	Missing                int             `json:"missingCount"`
-	PositionError          float64         `json:"cumulativeErrorArcsec"`
-	Latency                latency         `json:"communicationLatency"`
+	Calibration            calibrationQuality `json:"calibrationQuality"`
+	HighRatio              float64            `json:"highRttRatio"`
+	ValidSamples           int                `json:"validSampleCount"`
+	RecommendationEligible bool               `json:"recommendationEligible"`
+	LowRTT                 *timestampFits     `json:"withoutHighRtt,omitempty"`
+	Quality                string             `json:"measurementQuality"`
+	Robust                 *float64           `json:"robustArcsecPerSec,omitempty"`
+	RobustRMS              *float64           `json:"robustFitRmsArcsec,omitempty"`
+	RobustError            *float64           `json:"robustRateErrorArcsecPerSec,omitempty"`
+	Sensitivity            *float64           `json:"fitSensitivityArcsecPerSec,omitempty"`
+	Points                 []trackingPoint    `json:"positions"`
+	Steady                 *float64           `json:"steadyArcsecPerSec,omitempty"`
+	Delay                  *float64           `json:"estimatedStartupMs,omitempty"`
+	Motion                 *float64           `json:"estimatedMotionMs,omitempty"`
+	RateError              float64            `json:"rateErrorArcsecPerSec"`
+	Percent                float64            `json:"rateErrorPercent"`
+	Startup                float64            `json:"startupOffsetArcsec"`
+	RMS                    float64            `json:"fitResidualRmsArcsec"`
+	Max                    float64            `json:"maxResidualArcsec"`
+	Count                  int                `json:"sampleCount"`
+	Anomalies              int                `json:"anomalyCount"`
+	Missing                int                `json:"missingCount"`
+	PositionError          float64            `json:"cumulativeErrorArcsec"`
+	Latency                latency            `json:"communicationLatency"`
 }
 
 type timestampFits struct {
@@ -99,7 +102,7 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 	}
 	const turn = 1 << 24
 	const scale = 1296000.0 / turn
-	s := &trackingStats{Quality: "insufficient"}
+	s := &trackingStats{Quality: "insufficient", Calibration: calibrationQuality{Excluded: map[string]int{}}}
 	var delays []float64
 	s.Latency.Threshold = 100
 	var obs []observation
@@ -116,12 +119,14 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		}
 		if (sample.Axis != "RA" && sample.Axis != "DEC") || ms <= last[axis] || (result.CommandIntervalMS > 0 && ms >= result.CommandIntervalMS) || rtt < 0 || rtt > celestron.PositionTimeout.Milliseconds() || rtt > ms {
 			s.Anomalies++
+			s.Calibration.Excluded["invalid_timing_or_axis"]++
 			continue
 		}
 		initial := before[axis].Count
 		change, ok := celestron.ComparePositions(initial, sample.Count, time.Duration(ms)*time.Millisecond)
 		if !ok {
 			s.Anomalies++
+			s.Calibration.Excluded["invalid_count"]++
 			continue
 		}
 		last[axis] = ms
@@ -131,18 +136,23 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 			target = 0
 		}
 		delays = append(delays, float64(rtt))
-		if rtt >= s.Latency.Threshold {
+		s.Calibration.latency(rtt)
+		if rtt > s.Latency.Threshold {
 			s.Latency.High++
 		}
 		s.Latency.Mean += float64(rtt)
 		s.Latency.Max = max(s.Latency.Max, rtt)
 		delta := change.DeltaArcsec - target
-		s.Points = append(s.Points, trackingPoint{rtt >= s.Latency.Threshold, sample.Axis, ms, math.Mod(float64(initial)+target/scale, turn), sample.Count, delta, target, change.DeltaArcsec})
+		s.Points = append(s.Points, trackingPoint{rtt, int(initial) + change.DeltaCounts, rtt > s.Latency.Threshold, sample.Axis, ms, math.Mod(float64(initial)+target/scale, turn), sample.Count, delta, target, change.DeltaArcsec})
 		if axis == mount.RA {
 			s.PositionError = delta
 			if ms >= 1000 {
 				obs = append(obs, observation{t, float64(rtt) / 1000, change.DeltaArcsec})
+			} else {
+				s.Calibration.Excluded["startup"]++
 			}
+		} else if change.DeltaCounts != 0 {
+			s.Calibration.DECChanged = true
 		}
 	}
 	s.ValidSamples = len(s.Points)
@@ -187,11 +197,13 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 	}
 	s.RMS = math.Sqrt(s.RMS / float64(s.Count))
 	s.robustFit(obs)
-	s.RecommendationEligible = s.Quality == "nominal"
+
 	var low []observation
 	for _, p := range obs {
-		if p.rtt*1000 < float64(s.Latency.Threshold) {
+		if p.rtt*1000 <= float64(s.Latency.Threshold) {
 			low = append(low, p)
+		} else {
+			s.Calibration.Excluded["high_rtt_low_latency_fit"]++
 		}
 	}
 	s.LowRTT = &timestampFits{Count: len(low)}
@@ -202,6 +214,7 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		r, _ := theilSen(low)
 		s.LowRTT.Robust = &r
 	}
+	s.assessCalibration(obs)
 	if rate > 0 {
 		delay := -1000 * s.Startup / rate
 		motion := float64(result.CommandIntervalMS) - delay
@@ -254,11 +267,4 @@ func (s *trackingStats) robustFit(obs []observation) {
 	a, b, c := *s.Latency.Request, *s.Latency.Mid, *s.Steady
 	sensitivity := max(a, b, c) - min(a, b, c)
 	s.Sensitivity = &sensitivity
-	if s.Count < 5 {
-		return
-	}
-	s.Quality = "nominal"
-	if s.Anomalies > 0 || s.Missing > 0 || s.Latency.High > 0 || sensitivity >= tracking.Sidereal*.0005 {
-		s.Quality = "degraded"
-	}
 }

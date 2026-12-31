@@ -2,6 +2,7 @@ package org.astrocontroller.demo
 
 import android.app.Activity
 import android.content.Intent
+import java.io.ByteArrayOutputStream
 import org.json.JSONTokener
 import org.json.JSONArray
 import android.hardware.input.InputManager
@@ -22,6 +23,7 @@ class MainActivity : Activity() {
     private val diagnostic = BuildConfig.BUILD_TYPE in setOf("inspect", "stopcheck")
     private var browser: WebView? = null
     private var sharingDiagnostic = false
+    private val reportPicker = 9201
 
     private val input = ControllerInput(
         interrupt = { if (jog) Bridge.interruptJog() },
@@ -68,9 +70,21 @@ class MainActivity : Activity() {
             }
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (jog && request.isForMainFrame && request.hasGesture() && allowed(request.url)
+                        && request.url.path == "/pick-report" && allowed(Uri.parse(view.url ?: ""))) {
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            type = "*/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }, reportPicker)
+                        return true
+                    }
                     if ((diagnostic || jog) && request.isForMainFrame && request.hasGesture() && allowed(request.url)
                         && request.url.path == "/share" && allowed(Uri.parse(view.url ?: ""))) {
                         val format = request.url.query
+                        if (jog && (format == "history-json" || format == "history-csv")) {
+                            shareDiagnostics(view, start.port, format == "history-csv", history = true)
+                            return true
+                        }
                         if (jog && (format == "json" || format == "csv")) {
                             shareDiagnostics(view, start.port, format == "csv")
                             return true
@@ -110,10 +124,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun shareDiagnostics(view: WebView, port: Int, csv: Boolean) {
+    private fun shareDiagnostics(view: WebView, port: Int, csv: Boolean, history: Boolean = false) {
         if (sharingDiagnostic) return
         sharingDiagnostic = true
-        view.evaluateJavascript("window.astroDiagnosticExport()") { result ->
+        view.evaluateJavascript(if (history) "window.astroHistoryExport()" else "window.astroDiagnosticExport()") { result ->
             if (browser !== view) {
                 sharingDiagnostic = false
                 return@evaluateJavascript
@@ -127,7 +141,9 @@ class MainActivity : Activity() {
             }
             Thread {
                 val send = runCatching {
-                    diagnosticShareIntent(applicationContext, port, report.getString(0), report.getLong(1), csv)
+                    if (history) historyShareIntent(applicationContext, port, report.getString(0), report.getString(1),
+                        report.getString(3), report.getLong(2), csv)
+                    else diagnosticShareIntent(applicationContext, port, report.getString(0), report.getLong(1), csv)
                 }.getOrNull()
                 runOnUiThread {
                     sharingDiagnostic = false
@@ -138,6 +154,33 @@ class MainActivity : Activity() {
                 }
             }.start()
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != reportPicker || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val app = applicationContext
+        Thread {
+            val result = runCatching {
+                val report = requireNotNull(app.contentResolver.openInputStream(uri)).use { input ->
+                    val buffer = ByteArray(16384)
+                    val bytes = ByteArrayOutputStream()
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        require(bytes.size() + count <= 64 * 1024 * 1024)
+                        bytes.write(buffer, 0, count)
+                    }
+                    bytes.toByteArray()
+                }
+                Bridge.importJogReport(app.filesDir.absolutePath, report)
+            }
+            runOnUiThread {
+                val message = if (result.isSuccess) "Report imported / 已导入报告" else "Import failed / 导入失败"
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     override fun onPause() {
