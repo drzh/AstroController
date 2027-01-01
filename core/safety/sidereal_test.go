@@ -2,6 +2,7 @@ package safety
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,11 @@ func (d *siderealDevice) Position(ctx context.Context, axis mount.Axis) (uint32,
 		panic("bad sample order")
 	}
 	n, err := d.testJogDevice.Position(ctx, axis)
+	if d.fail == "post" && err != nil {
+		// A malformed post-stop response remains a hard lock. Transport
+		// timeouts eligible for a new socket are covered separately.
+		err = errors.New("malformed position reply")
+	}
 	if n > 4 && d.fail != "drift" && d.fail != "wrap" {
 		n = 3 + uint32(axis)
 	}

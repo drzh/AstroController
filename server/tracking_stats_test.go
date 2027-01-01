@@ -181,3 +181,23 @@ func TestCalibrationQualityKnownRatesAcrossWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestCalibrationRateErrorsUseOneMethodPerRow(t *testing.T) {
+	stats := trackingStats{}
+	rates := []float64{14.929, 15.01, 15.02, 15.04, 15.041}
+	stats.Steady = &rates[0]
+	stats.Latency.Request = &rates[1]
+	stats.Latency.Mid = &rates[2]
+	stats.Robust = &rates[3]
+	stats.Calibration.Weighted = &rates[4]
+	stats.buildRateEstimates()
+	if len(stats.Fits) != len(rates) || stats.PrimaryMethod != "theil_sen_response" {
+		t.Fatal(stats)
+	}
+	for i, fit := range stats.Fits {
+		if fit.Rate != rates[i] || math.Abs(fit.Error-(fit.Rate-15.041067)) > 1e-12 ||
+			math.Abs(fit.Hourly-3600*fit.Error) > 1e-12 || math.Abs(fit.Percent-100*fit.Error/15.041067) > 1e-12 {
+			t.Fatal(fit)
+		}
+	}
+}

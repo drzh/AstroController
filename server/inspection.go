@@ -59,7 +59,7 @@ type labPreferences struct {
 
 func (p labPreferences) valid() bool {
 	switch p.Seconds {
-	case 0, 30, 60, 300, 600, 1800:
+	case 0, 30, 60, 120, 300, 600, 900, 1800, 3600:
 	default:
 		return false
 	}

@@ -13,9 +13,19 @@ const SiderealStopAfter = 30*time.Second - 100*time.Millisecond
 
 // The authorized stages share a 100 ms scheduling margin.
 func SiderealLimit(seconds int) time.Duration {
+	return TrackingDurationLimit(seconds, false)
+}
+
+// Long durations are reserved for isolated simulation. The live command
+// path always asks for the live policy.
+func TrackingDurationLimit(seconds int, simulation bool) time.Duration {
 	switch seconds {
 	case 0, 30:
 		return SiderealStopAfter
+	case 600, 900, 1800, 3600:
+		if simulation {
+			return time.Duration(seconds) * time.Second
+		}
 	case 60, 120, 300:
 		return time.Duration(seconds)*time.Second - 100*time.Millisecond
 	}
@@ -23,12 +33,17 @@ func SiderealLimit(seconds int) time.Duration {
 }
 
 type TrackingSample struct {
-	Axis      string `json:"axis"`
-	RTTMS     int64  `json:"rttMs"`
-	RequestMS int64  `json:"requestAt"`
-	At        int64  `json:"sampleAt"`
-	ElapsedMS int64  `json:"elapsedMs"`
-	Count     uint32 `json:"count"`
+	SampleID        int     `json:"sampleId,omitempty"`
+	Generation      int     `json:"connectionGeneration,omitempty"`
+	Status          string  `json:"sampleStatus,omitempty"`
+	ResponseAt      int64   `json:"responseAt,omitempty"`
+	RawEncoderCount *uint32 `json:"rawEncoderCount,omitempty"`
+	Axis            string  `json:"axis"`
+	RTTMS           int64   `json:"rttMs"`
+	RequestMS       int64   `json:"requestAt"`
+	At              int64   `json:"sampleAt"`
+	ElapsedMS       int64   `json:"elapsedMs"`
+	Count           uint32  `json:"count"`
 }
 
 type JogFrame struct {
@@ -65,7 +80,20 @@ type AxisStop struct {
 	AckStatus string `json:"ackStatus,omitempty"`
 }
 
+type SampleIssue struct {
+	SampleID        int    `json:"sampleId"`
+	Generation      int    `json:"connectionGeneration"`
+	Axis            string `json:"axis"`
+	Status          string `json:"sampleStatus"`
+	Reason          string `json:"missingReason"`
+	RequestAt       int64  `json:"requestAt,omitempty"`
+	At              int64  `json:"at"`
+	RecoveryEventID int    `json:"recoveryEventId,omitempty"`
+}
+
 type JogResult struct {
+	SampleIssues            *[]SampleIssue    `json:"sampleIssues,omitempty"`
+	Policy                  string            `json:"samplingPolicy,omitempty"`
 	StopAxes                [2]AxisStop       `json:"stopAxes"`
 	StopDeadlineAt          int64             `json:"stopDeadlineAt,omitempty"`
 	ZeroConfirmedAt         int64             `json:"zeroConfirmedAt,omitempty"`

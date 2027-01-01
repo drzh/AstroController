@@ -1,5 +1,9 @@
 # 恒星速率与链路误差 · v0.7.5
 
+## v0.8.0
+
+`rateEstimates` 分别给出每种方法的速率、速差、相对误差和每小时预测误差。主比较口径为响应时基 Theil–Sen。兼容字段 `rateErrorPercent` 沿用响应 OLS，`calibrationQuality.expectedErrorArcsecPerHour` 对应响应 Theil–Sen。加权拟合为独立结果。B 优先复测，C 备用，正式排序待验。 [实机摘要](ACCEPTANCE.md#v079-用户现场摘要)
+
 ## v0.7.9 测量质量
 
 新增独立的校准质量估计、低延迟筛查、RTT 加权对照以及分辨候选速率的多轮规则。 [报告](PERSISTENT_REPORTS.md) · [校准](CALIBRATION_LAB.md)

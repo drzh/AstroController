@@ -11,16 +11,23 @@ import (
 )
 
 type trackingPoint struct {
-	RTTMS     int64   `json:"rttMs"`
-	Unwrapped int     `json:"unwrappedCount"`
-	HighRTT   bool    `json:"highRtt"`
-	Axis      string  `json:"axis"`
-	ElapsedMS int64   `json:"elapsedMs"`
-	Expected  float64 `json:"expectedCount"`
-	Actual    uint32  `json:"actualCount"`
-	Error     float64 `json:"errorArcsec"`
-	Target    float64 `json:"targetArcsec"`
-	Travel    float64 `json:"actualArcsec"`
+	SampleID              int     `json:"sampleId,omitempty"`
+	Generation            int     `json:"connectionGeneration,omitempty"`
+	Status                string  `json:"sampleStatus,omitempty"`
+	RequestAt             int64   `json:"requestAt,omitempty"`
+	ResponseAt            int64   `json:"responseAt,omitempty"`
+	RawEncoderCount       uint32  `json:"rawEncoderCount"`
+	UnwrappedEncoderCount int     `json:"unwrappedEncoderCount"`
+	RTTMS                 int64   `json:"rttMs"`
+	Unwrapped             int     `json:"unwrappedCount"`
+	HighRTT               bool    `json:"highRtt"`
+	Axis                  string  `json:"axis"`
+	ElapsedMS             int64   `json:"elapsedMs"`
+	Expected              float64 `json:"expectedCount"`
+	Actual                uint32  `json:"actualCount"`
+	Error                 float64 `json:"errorArcsec"`
+	Target                float64 `json:"targetArcsec"`
+	Travel                float64 `json:"actualArcsec"`
 }
 
 type latency struct {
@@ -38,6 +45,8 @@ type latency struct {
 }
 
 type trackingStats struct {
+	PrimaryMethod          string             `json:"primaryMethod"`
+	Fits                   []RateEstimate     `json:"rateEstimates,omitempty"`
 	Calibration            calibrationQuality `json:"calibrationQuality"`
 	HighRatio              float64            `json:"highRttRatio"`
 	ValidSamples           int                `json:"validSampleCount"`
@@ -143,7 +152,13 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		s.Latency.Mean += float64(rtt)
 		s.Latency.Max = max(s.Latency.Max, rtt)
 		delta := change.DeltaArcsec - target
-		s.Points = append(s.Points, trackingPoint{rtt, int(initial) + change.DeltaCounts, rtt > s.Latency.Threshold, sample.Axis, ms, math.Mod(float64(initial)+target/scale, turn), sample.Count, delta, target, change.DeltaArcsec})
+		unwrapped := int(initial) + change.DeltaCounts
+		s.Points = append(s.Points, trackingPoint{
+			SampleID: sample.SampleID, Generation: sample.Generation, Status: sample.Status, RequestAt: sample.RequestMS,
+			ResponseAt: sample.At, RawEncoderCount: sample.Count, UnwrappedEncoderCount: unwrapped,
+			RTTMS: rtt, Unwrapped: unwrapped, HighRTT: rtt > s.Latency.Threshold, Axis: sample.Axis, ElapsedMS: ms,
+			Expected: math.Mod(float64(initial)+target/scale, turn), Actual: sample.Count, Error: delta, Target: target, Travel: change.DeltaArcsec,
+		})
 		if axis == mount.RA {
 			s.PositionError = delta
 			if ms >= 1000 {
@@ -215,6 +230,7 @@ func measureTracking(result mount.JogResult, before [2]*mount.JogPosition) *trac
 		s.LowRTT.Robust = &r
 	}
 	s.assessCalibration(obs)
+	s.buildRateEstimates()
 	if rate > 0 {
 		delay := -1000 * s.Startup / rate
 		motion := float64(result.CommandIntervalMS) - delay

@@ -167,3 +167,32 @@ func TestVersionUsesReadOnlyDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Field summary Case B. A half reply blocks the stream for 4085 ms, then the
+// late position and both stopping replies arrive together.
+func TestSynthetic4085msTrackingReplyDoesNotBlockStopping(t *testing.T) {
+	c, p := net.Pipe()
+	defer c.Close()
+	defer p.Close()
+	_ = p.SetDeadline(time.Now().Add(8 * time.Second))
+	result := make(chan mount.JogResult, 1)
+	go func() { result <- SiderealTrial(c, 300, make(chan struct{}), func() {}) }()
+	start, pos := "3b06201006003bb7d2", "3b03201001cc"
+	ra, dec := "3b06201006000000c4", "3b06201107000000c2"
+	readHex(t, p, start)
+	sendHex(t, p, start+"3b0410200601c5")
+	readHex(t, p, pos)
+	sent := time.Now()
+	sendHex(t, p, pos+"3b0610")
+	_ = p.SetReadDeadline(sent.Add(3400 * time.Millisecond))
+	readHex(t, p, ra)
+	_ = p.SetReadDeadline(sent.Add(3900 * time.Millisecond))
+	readHex(t, p, dec)
+	time.Sleep(time.Until(sent.Add(4085 * time.Millisecond)))
+	sendHex(t, p, "2001fffffecd"+ra+"3b0410200601c5"+dec+"3b0411200701c3")
+	out := <-result
+	if !out.SampleFault || out.TimeoutReason != "POSITION_timeout" || !out.RA || !out.DEC || out.PositionStreamUncertain ||
+		out.StopConfirmationMS < 800 || out.StopConfirmationMS >= 3000 || out.ZeroAttempts != [2]int{1, 1} || len(*out.Samples) != 0 {
+		t.Fatal(out)
+	}
+}

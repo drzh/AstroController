@@ -45,6 +45,10 @@ func readSample(r *bufio.Reader, req []byte, start, sent time.Time, book *Book) 
 // Watch the idle socket for unsolicited bytes and EOF between sample pairs.
 // The single writer can issue RA zero while a position read is still pending.
 func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duration, stop <-chan struct{}, out *mount.JogResult, progress func(mount.JogResult), book *Book) <-chan sampleReply {
+	out.Policy = "strict_safety"
+	issues := make([]mount.SampleIssue, 0)
+	out.SampleIssues = &issues
+	sampleID := 0
 	samples := make([]mount.TrackingSample, 0, 2*int((limit+time.Second)/(5*time.Second)))
 	out.Samples = &samples
 	end := start.Add(limit)
@@ -78,6 +82,8 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 		for _, axis := range []byte{protocol.RA, protocol.DEC} {
 			req, _ := (protocol.Frame{From: protocol.App, To: axis, Command: protocol.Position}).Encode()
 			sent := time.Now()
+			sampleID++
+			axisName := [2]string{"RA", "DEC"}[axis-protocol.RA]
 			if !sent.Before(end) {
 				break
 			}
@@ -105,9 +111,17 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 			go func() { done <- readSample(r, req, start, sent, book) }()
 			select {
 			case <-stop:
+				issues = append(issues, mount.SampleIssue{SampleID: sampleID, Generation: 1, Axis: axisName,
+					Status: "missing", Reason: "stop_requested", RequestAt: sent.UnixMilli(), At: time.Now().UnixMilli()})
 				return done
 			case reply := <-done:
 				if !reply.ok {
+					status := "excluded"
+					if reply.cause == "POSITION_timeout" {
+						status = "timeout"
+					}
+					issues = append(issues, mount.SampleIssue{SampleID: sampleID, Generation: 1, Axis: axisName,
+						Status: status, Reason: reply.cause, RequestAt: sent.UnixMilli(), At: time.Now().UnixMilli()})
 					if reply.cause == "POSITION_timeout" && deadline.Equal(end) && !time.Now().Before(end) {
 						return nil
 					}
@@ -116,6 +130,12 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 					return nil
 				}
 				point := reply.sample
+				point.SampleID, point.Generation, point.Status, point.ResponseAt = sampleID, 1, "ok", reply.sample.At
+				count := point.Count
+				point.RawEncoderCount = &count
+				if point.RTTMS > mount.DiagnosticLateMS {
+					point.Status = "late"
+				}
 				i := int(axis - protocol.RA)
 				if prev := previous[i]; prev != nil {
 					interval := time.Duration(point.ElapsedMS-prev.ElapsedMS) * time.Millisecond
@@ -134,6 +154,8 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 					snapshot := *out
 					immutable := append([]mount.TrackingSample(nil), samples...)
 					snapshot.Samples = &immutable
+					immutableIssues := append([]mount.SampleIssue(nil), issues...)
+					snapshot.SampleIssues = &immutableIssues
 					progress(snapshot)
 				}
 			}
@@ -141,6 +163,11 @@ func sampleHold(c net.Conn, r *bufio.Reader, start time.Time, limit time.Duratio
 		// Drop missed ticks rather than issuing catch-up reads.
 		for !next.Add(5 * time.Second).After(time.Now()) {
 			next = next.Add(5 * time.Second)
+			for _, axis := range []string{"RA", "DEC"} {
+				sampleID++
+				issues = append(issues, mount.SampleIssue{SampleID: sampleID, Generation: 1, Axis: axis, Status: "missing",
+					Reason: "expired_slot", At: next.UnixMilli()})
+			}
 		}
 	}
 }

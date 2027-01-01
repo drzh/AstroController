@@ -9,8 +9,9 @@ export function summarize(log){
  const modern=Boolean(s.calibrationQuality)
  const profile=log.rateProfile||'Original'
  const duration=r.commandIntervalMs/1000
- const rate=modern?s.robustArcsecPerSec:s.steadyArcsecPerSec
- const percent=Number.isFinite(rate)?100*(rate-15.041067)/15.041067:null
+ const primary=s.rateEstimates?.find(f=>f.method===s.primaryMethod)
+ const rate=primary?.rateArcsecPerSec??(modern?s.robustArcsecPerSec:s.steadyArcsecPerSec)
+ const percent=primary?.rateErrorPercent??(Number.isFinite(rate)?100*(rate-15.041067)/15.041067:null)
  const stopped=!!(r.raZeroAck && r.decZeroAck && [0,1].every(i=>log.postChanges?.[i]?.deltaCounts===0 && log.postChanges[i].intervalMs>=5000))
  const sensitivity=s.fitSensitivityArcsecPerSec ?? (log.communicationLatency?.requestArcsecPerSec!=null && log.communicationLatency?.responseArcsecPerSec!=null
   ?Math.abs(log.communicationLatency.requestArcsecPerSec-log.communicationLatency.responseArcsecPerSec):0)
@@ -28,7 +29,7 @@ export function summarize(log){
  if(!verified||!stopped||log.observation?.stop==='continued')exclusions.push('stopEvidence')
  if(!Number.isFinite(duration)||duration<59.5||log.reason!=='limit')exclusions.push('durationEvidence')
  if(s.recommendationEligible!==true||!Number.isFinite(s.calibrationQuality?.rateUncertaintyArcsecPerSec))exclusions.push('rawQuality')
- return {id:log.armedAt,source:log.source,profile,duration,rate,percent,stopped,
+ return {id:log.armedAt,source:log.source,profile,duration,rate,percent,method:primary?.method??(modern?"theil_sen_response":"response_ols"),stopped,
   error:s.cumulativeErrorArcsec,rms:s.fitResidualRmsArcsec,count:s.sampleCount,clean:!!clean,modern,uncertainty:s.calibrationQuality?.rateUncertaintyArcsecPerSec,quality:s.measurementQuality,exclusions}
 }
 

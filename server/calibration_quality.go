@@ -8,14 +8,15 @@ import (
 )
 
 type calibrationQuality struct {
-	SpanMS      int64          `json:"spanMs"`
-	Excluded    map[string]int `json:"excluded"`
-	LatencyBins [4]int         `json:"latencyBins"`
-	ResidualMAD float64        `json:"residualMadArcsec"`
-	Uncertainty *float64       `json:"rateUncertaintyArcsecPerSec,omitempty"`
-	HourlyError *float64       `json:"expectedErrorArcsecPerHour,omitempty"`
-	Weighted    *float64       `json:"weightedRobustArcsecPerSec,omitempty"`
-	DECChanged  bool           `json:"decChanged"`
+	MissingRatio float64        `json:"missingSampleRatio"`
+	SpanMS       int64          `json:"spanMs"`
+	Excluded     map[string]int `json:"excluded"`
+	LatencyBins  [4]int         `json:"latencyBins"`
+	ResidualMAD  float64        `json:"residualMadArcsec"`
+	Uncertainty  *float64       `json:"rateUncertaintyArcsecPerSec,omitempty"`
+	HourlyError  *float64       `json:"expectedErrorArcsecPerHour,omitempty"`
+	Weighted     *float64       `json:"weightedRobustArcsecPerSec,omitempty"`
+	DECChanged   bool           `json:"decChanged"`
 }
 
 func (q *calibrationQuality) latency(rtt int64) {
@@ -33,6 +34,9 @@ func (q *calibrationQuality) latency(rtt int64) {
 
 func (s *trackingStats) assessCalibration(obs []observation) {
 	q := &s.Calibration
+	if total := s.ValidSamples + s.Missing; total > 0 {
+		q.MissingRatio = float64(s.Missing) / float64(total)
+	}
 	if len(obs) < 3 || s.Robust == nil {
 		return
 	}
@@ -100,4 +104,35 @@ func weightedMedianSlope(obs []observation) float64 {
 		}
 	}
 	return slopes[len(slopes)-1].slope
+}
+
+// RateEstimate keeps each method's rate and errors mathematically coupled.
+type RateEstimate struct {
+	Method  string  `json:"method"`
+	Rate    float64 `json:"rateArcsecPerSec"`
+	Error   float64 `json:"rateErrorArcsecPerSec"`
+	Percent float64 `json:"rateErrorPercent"`
+	Hourly  float64 `json:"expectedErrorArcsecPerHour"`
+}
+
+func (s *trackingStats) buildRateEstimates() {
+	s.PrimaryMethod = "theil_sen_response"
+	add := func(method string, rate *float64) {
+		if rate == nil {
+			return
+		}
+		delta := *rate - tracking.Sidereal
+		s.Fits = append(s.Fits, RateEstimate{method, *rate, delta, 100 * delta / tracking.Sidereal, 3600 * delta})
+	}
+	add("response_ols", s.Steady)
+	add("request_ols", s.Latency.Request)
+	add("midpoint_ols", s.Latency.Mid)
+	add(s.PrimaryMethod, s.Robust)
+	add("weighted_theil_sen_response", s.Calibration.Weighted)
+	if s.LowRTT != nil {
+		add("low_rtt_theil_sen_response", s.LowRTT.Robust)
+		add("low_rtt_response_ols", s.LowRTT.Response)
+		add("low_rtt_midpoint_ols", s.LowRTT.Mid)
+		add("low_rtt_request_ols", s.LowRTT.Request)
+	}
 }

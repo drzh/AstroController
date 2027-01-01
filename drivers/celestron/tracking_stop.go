@@ -63,9 +63,7 @@ func runTracking(c net.Conn, frames motionFrames, stop <-chan struct{}, started 
 				pending := sampleHold(c, r, begin, frames.limit, stop, &out, frames.progress, &b)
 				if pending != nil {
 					c.SetReadDeadline(time.Now())
-					if reply := <-pending; reply.ok {
-						*out.Samples = append(*out.Samples, reply.sample)
-					}
+					<-pending // The cancelled read remains in the trace, outside the fit.
 				}
 			} else if start.Ack != 0 && r.Buffered() != 0 {
 				b.conflict[0] = true
@@ -253,6 +251,10 @@ func reportStopProgress(out *mount.JogResult, progress func(mount.JogResult)) {
 		return
 	}
 	snapshot := *out
+	if out.SampleIssues != nil {
+		issues := append([]mount.SampleIssue(nil), (*out.SampleIssues)...)
+		snapshot.SampleIssues = &issues
+	}
 	if out.Samples != nil {
 		samples := append([]mount.TrackingSample(nil), (*out.Samples)...)
 		snapshot.Samples = &samples

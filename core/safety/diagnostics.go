@@ -125,6 +125,7 @@ func (s *Supervisor) beginDiagnostics(in JogInput, now time.Time) error {
 	j.run = run
 	initial := d
 	j.state = JogState{Generation: j.state.Generation + 1, Phase: "diagnosing", Motion: "UNKNOWN", ArmedAt: now.UnixMilli(), Diagnostics: &initial}
+	j.monitor = communicationMonitor{}
 	j.report("begin")
 	go s.diagnosticWorker(ctx, run, d)
 	return nil
@@ -132,7 +133,14 @@ func (s *Supervisor) beginDiagnostics(in JogInput, now time.Time) error {
 
 func (s *Supervisor) diagnosticWorker(ctx context.Context, run *jogRun, d Diagnostics) {
 	diagnostic := diagnosticSession{
-		report: &d, open: s.jog.openDiagnostics, wait: diagnosticWait, onRead: s.jog.reportDiagnostic,
+		report: &d, open: s.jog.openDiagnostics, wait: diagnosticWait, onRead: func(row DiagnosticRead) {
+			s.mu.Lock()
+			s.jog.monitor.queried(row.RXAt, row.RTT, row.Status)
+			s.mu.Unlock()
+			if s.jog.reportDiagnostic != nil {
+				s.jog.reportDiagnostic(row)
+			}
+		},
 		publish: func(progress Diagnostics) {
 			progress.Rows, progress.RecoveryEvents = nil, nil
 			s.mu.Lock()
@@ -140,6 +148,9 @@ func (s *Supervisor) diagnosticWorker(ctx context.Context, run *jogRun, d Diagno
 			s.jog.state.Diagnostics = &progress
 			if previous.RecoveryStatus != progress.RecoveryStatus || previous.RecoveryAttempt != progress.RecoveryAttempt {
 				s.jog.report("recovery_progress")
+			} else {
+				h := s.jog.monitor.snapshot(s.jog.state, s.now())
+				s.jog.state.Health = &h
 			}
 			s.mu.Unlock()
 		},

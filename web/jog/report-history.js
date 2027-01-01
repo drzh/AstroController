@@ -106,10 +106,13 @@ export function setupReportHistory({$,t,token,desktop,downloadFile,close}){
    $('historyDetail').hidden=false
    const stats=log.trackingStats
    const stop=log.stopVerification
+   const fit=stats?.rateEstimates?.find(f=>f.method===stats.primaryMethod)
    const q=stats?.calibrationQuality
    $('historySummary').textContent=[log.meta?.status??row.status,row.reason,row.evidence,log.stopStatus||(log.acknowledgements??t('unknownReport')),
-    stop?.status??t('unknownReport'),log.observation?.stop??log.observation?.stillness??t('unknownReport'),stop?stop.checks.length+'/'+stop.total:'',
-    ...(stats?[stats.measurementQuality,Number.isFinite(stats.robustArcsecPerSec)?stats.robustArcsecPerSec.toFixed(5)+'″/s':'—',
+    stop?.status??t('unknownReport'),log.observation?.stop??log.observation?.stillness??t('unknownReport'),stop?stop.checks?.length+'/'+stop.total:'',stop?.recovery?.outcome??'',
+    stop?.recovery?'↻ '+stop.recovery.attempts?.length:'',
+    ...(stats?[stats.measurementQuality,fit?fit.method+' '+fit.rateArcsecPerSec.toFixed(5)+'″/s · '+fit.expectedErrorArcsecPerHour.toFixed(2)+'″/h':
+      Number.isFinite(stats.robustArcsecPerSec)?'Theil–Sen '+stats.robustArcsecPerSec.toFixed(5)+'″/s':'—',
      'n='+stats.sampleCount,'RTT '+stats.communicationLatency?.medianRttMs+' ms',
      q?.spanMs!=null?(q.spanMs/1000).toFixed(1)+' s':'']:[]),
     row.scenario==='communication_diagnostics'?String(log.completeReplies??'—')+'/'+String(log.queries??'—')+' · '+(log.recoveredEvents??0)+' ↻':''

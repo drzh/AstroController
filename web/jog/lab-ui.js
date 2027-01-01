@@ -22,7 +22,7 @@ function preferences(){
 function updateSettings(busy){
  const cfg=preferences()
  const locked=busy || saving
- for(const id of ['labMode','hemisphere','factor','duration'])$(id).disabled=locked
+ for(const id of ['labMode','hemisphere','factor','duration','labRecovery'])$(id).disabled=locked
  $('durationUnit').hidden=cfg.seconds===0
  $('factorLabel').hidden=cfg.mode!=='custom'
  let valid=true
@@ -77,7 +77,7 @@ export function labInput(bits,prior,at){
 
 function begin(direction=''){
  if(!dialog.open || document.hidden)return
- if(session.start(performance.now(),Number($('duration').value),direction,preferences())){
+ if(session.start(performance.now(),Number($('duration').value),direction,{...preferences(),boundedRecovery:$('labRecovery').checked})){
   session.trial.armedAt=Date.now()
   render()
  }
@@ -90,6 +90,8 @@ function render(){
  $('labExit').disabled=busy || saving
  $('labShare').hidden=!trial || busy
  $('labFault').hidden=!['tracking','jogging'].includes(phase)
+ $('labFault').textContent=session.samplePolicy==='bounded_sample_recovery'?
+  label('模拟采样超时','Inject sample timeout'):label('模拟断线','Drop link')
  $('reconnectLab').hidden=phase!=='unknown'
  for(const button of document.querySelectorAll('[data-jog]'))
   button.disabled=saving || busy && !(phase==='jogging' && button.dataset.jog===trial.manual)
@@ -114,7 +116,11 @@ export function openLab(){
 }
 $('labStart').onclick=()=>begin()
 $('labFault').onclick=()=>{
- session.fault(performance.now(),'disconnect')
+ const now=performance.now()
+ if(session.samplePolicy==='bounded_sample_recovery'){
+  if(session.sampleTimeout(now))setTimeout(()=>{session.sampleRecovered(performance.now());render()},120)
+ }else session.fault(now,'disconnected')
+ hold=null
  render()
 }
 $('reconnectLab').onclick=()=>{
@@ -148,7 +154,7 @@ setInterval(()=>{if(!dialog.open || !session.trial || session.phase==='done')ret
  render()},200)
 $('labShare').onclick=e=>{
  const {trial,events}=session
- const log=JSON.stringify({...trial.report(),events,appVersion:$('version').textContent.slice(1)})
+ const log=JSON.stringify({...trial.report(),events,samplingPolicy:session.samplePolicy,sampleRecovery:session.lastFailure,appVersion:$('version').textContent.slice(1)})
  $('labLog').textContent=log
  if(!navigator.userAgent.includes('; wv)')){
   e.preventDefault()

@@ -7,6 +7,19 @@ import {startDesktopInput} from './desktop-input.js'
 const $=id=>document.getElementById(id)
 const strings={
  ...reportStrings,
+ recovering:['停止后只读恢复','Read-only recovery after stop'],
+ recovering_read_only:['仅恢复位置读取','Recovering position reads'],
+ encoder_stationary_verified_after_recovery:['恢复后观察静止','Stationary after recovery'],
+ stationary_baseline_missing:['原始基线缺失，保持锁定','Original baseline missing. Locked.'],
+ stationary_verification_failed:['静止验证失败','Stationary verification failed'],
+ HEALTHY:['通信正常','Healthy link'],DEGRADED:['通信延迟或缺样','Degraded link'],
+ SAMPLE_TIMEOUT:['采样超时','Sample timeout'],RECOVERING_READ_ONLY:['只读重连','Read-only reconnect'],
+ STOPPING:['正在停止','Stopping'],STOP_CONFIRMED:['停止 ACK 已确认','Stop ACKs confirmed'],
+ VERIFYING_STATIONARY:['复查编码器','Verifying encoders'],CONNECTION_LOST:['连接中断','Link lost'],
+ FAULT_LOCKED:['故障锁定','Fault locked'],remainingAttempts:['剩余','left'],
+ simRecovery:['模拟一次采样恢复','Simulate one sample recovery'],
+ simTimeout:['模拟采样超时','Inject sample timeout'],
+ boundedDuration:['连续模拟 · 最长 3600 秒','Simulation · up to 3600 s'],
  diag:['诊断','Link'],diagTitle:['通信诊断','Communication Diagnostics'],
  diagInfo:['仅查位置，每轮各选定轴一次。B 取消查询，不能让电机停转。异常立即物理断电。','One position read per selected axis per round. B cancels reads only. Cut power if motion is unexpected.'],
  diagConsent:['已确认双轴静止、跟踪关闭，且无其他控制端。','Both axes are stationary, tracking is off and other controllers are disconnected.'],
@@ -211,7 +224,7 @@ for(let rate=1;rate<=9;rate++){
 const arrows=[...document.querySelectorAll('[data-dir]')]
 let active=null,physical=0,neutral=false,waiting=false,pulse
 const display=screenOption(api,!!key)
-const engaged=()=>['diagnosing','checking','ready','starting','held','tracking','stopping','measuring','zeroing','observing','sampling'].includes(state.phase)
+const engaged=()=>['diagnosing','checking','ready','starting','held','tracking','stopping','measuring','zeroing','observing','sampling','recovering'].includes(state.phase)
 const usable=()=>online && !document.hidden && socket.readyState===1
 async function api(path,body){
  const r=await fetch('/api/v1/'+path,{
@@ -332,6 +345,7 @@ function siderealStatus(phase){
  case 'ready':return ['trackReady','trackGo']
  case 'starting':return ['trackStarting','checkingInfo']
  case 'tracking':return ['trackingNow','trackWatch']
+ case 'recovering':return [phase,'recovering_read_only']
  case 'stopping':return ['stopping',state.result?.stopAxes?.every(axis=>axis.writtenAt)?'stopAwait':'stopRequested']
  case 'measuring':case 'observing':case 'sampling':return [phase,'encoder_verification_pending']
  case 'fault':return ['trackFault',state.powerCycleRequired?'trackUnconfirmed':state.reason==='start_timeout'?'start_timeout':state.reason==='sample_failed'?'sample_failed':state.reason==='recheck_failed'?'recheck_failed':'trackUnconfirmed']
@@ -354,8 +368,22 @@ function paintSidereal(phase){
  }
  $('word').textContent=wordLabel($('profile').value)
  const stats=sameMode() && state.rateProfile===$('profile').value && state.seconds===Number($('stage').value)?state.trackingStats:null
- const speed=stats?.robustArcsecPerSec??stats?.steadyArcsecPerSec
- $('liveFit').textContent=(speed==null?'—':speed.toFixed(4)+'″/s · '+((speed-15.041067)/15.041067*100).toFixed(3)+'%')+
+ const primary=stats?.rateEstimates?.find(f=>f.method===stats.primaryMethod)
+ const speed=primary?.rateArcsecPerSec??stats?.robustArcsecPerSec??stats?.steadyArcsecPerSec
+ const method=primary?.method??(stats?.robustArcsecPerSec!=null?'theil_sen_response':'response_ols')
+ const health=state.communicationHealth
+ if(health?.state){
+  const recovery=state.stopVerification?.recovery
+  const details=[t(health.state),'RTT '+(health.latestQueryAt?health.rttMs:'—')+' ms',
+   'P95₆₀ '+(health.windowSamples?health.p95RttMs:'—')+' ms','Gen '+health.connectionGeneration,
+   '✓ '+health.successfulSamples,'Ø '+health.missingSamples,'TO '+health.consecutiveTimeouts,'↻ '+health.reconnects]
+  if(health.recoveryStage)details.push(health.recoveryStage,t('remainingAttempts')+' '+health.remainingAttempts)
+  if(recovery?.outcome)details.push(recovery.outcome)
+  $('linkHealth').textContent=$('linkHealth').title=details.join(' · ')
+ }else{
+  $('linkHealth').textContent=$('linkHealth').title=''
+ }
+ $('liveFit').textContent=(speed==null?'—':method+' '+speed.toFixed(4)+'″/s · '+((speed-15.041067)/15.041067*100).toFixed(3)+'%')+
   ' · Δ '+(stats?.positions?.length?stats.cumulativeErrorArcsec.toFixed(2)+'″':'—')+' · n='+(stats?.sampleCount??0)+(stats?' · '+t(stats.measurementQuality)+' · RTT '+(stats.positions?.at(-1)?.rttMs??'—')+' ms':'')
  if(phase==='locked' && !state.reason)$('note').textContent=t('stageInfo')
  $('startTrack').disabled=phase!=='ready' || waiting || !!physical || pulse!=null
@@ -762,7 +790,9 @@ $('report').onclick=()=>{
     $('reportMessage').textContent+=' · '+t(stats.measurementQuality)
     if(stats.robustArcsecPerSec!=null)$('reportMessage').textContent+=' · '+t('robust')+' '+stats.robustArcsecPerSec.toFixed(5)+'″/s · RTT P95 '+stats.communicationLatency.p95RttMs+' ms'
     const steady=stats.steadyArcsecPerSec
-    if(steady!=null)$('reportMessage').textContent+=' · '+stats.rateErrorPercent.toFixed(4)+'% · '+t('positionError')+' '+stats.cumulativeErrorArcsec.toFixed(2)+'″ · RMS '+stats.fitResidualRmsArcsec.toFixed(2)+'″'
+    const primary=stats.rateEstimates?.find(f=>f.method===stats.primaryMethod)
+    if(primary)$('reportMessage').textContent+=' · '+primary.method+' '+primary.rateErrorPercent.toFixed(4)+'% · '+primary.expectedErrorArcsecPerHour.toFixed(2)+'″/h'
+    if(steady!=null)$('reportMessage').textContent+=' · Response OLS '+stats.rateErrorPercent.toFixed(4)+'% · '+t('positionError')+' '+stats.cumulativeErrorArcsec.toFixed(2)+'″ · RMS '+stats.fitResidualRmsArcsec.toFixed(2)+'″'
     const delay=stats.estimatedStartupMs
     const duration=stats.estimatedMotionMs
     $('reportMessage').textContent+=' · '+t('steady')+' '+(steady==null?'—':steady.toFixed(4)+'″/s')+

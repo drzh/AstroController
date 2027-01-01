@@ -39,6 +39,7 @@ func fixture(context.Context) (net.Conn, error) {
 		moving := false
 		zeroStep := 0
 		positions := 0
+		postReads := 0
 		axis := byte(0)
 		var trackingStart time.Time
 		var tracked uint32
@@ -55,6 +56,20 @@ func fixture(context.Context) (net.Conn, error) {
 				return
 			}
 			req, _ := f.Encode()
+			if os.Args[2] == "recover_stop" && serial > 1 {
+				if f.Command != protocol.Position {
+					panic("non-position frame on recovery socket")
+				}
+				data := []byte{0xff, 0xff, 0xfe}
+				if f.To == protocol.RA {
+					data = []byte{0, 0, 3}
+				}
+				ack, _ := (protocol.Frame{From: f.To, To: f.From, Command: f.Command, Data: data}).Encode()
+				if _, err := p.Write(append(req, ack...)); err != nil {
+					return
+				}
+				continue
+			}
 			if os.Args[2] == "diagnostic_recover" && f.Command != protocol.Position {
 				panic("diagnostic sent a non-position frame")
 			}
@@ -106,6 +121,12 @@ func fixture(context.Context) (net.Conn, error) {
 				}
 			case protocol.Position:
 				positions++
+				if os.Args[2] == "recover_stop" && zeroStep >= 4 {
+					postReads++
+					if postReads == 4 {
+						return
+					} // Simulate a disconnect during the first follow-up.
+				}
 				if os.Args[2] == "lost_sample" && moving && zeroStep == 2 {
 					continue
 				}

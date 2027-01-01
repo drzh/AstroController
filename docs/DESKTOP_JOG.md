@@ -1,5 +1,9 @@
 # Windows 和 Linux Jog
 
+## v0.8.0
+
+三端共用严格停机与停止后只读复查。保持能立即物理断电。实机运动最长 300 秒，Lab 提供长时模拟。 [通信恢复](TRACKING_RECOVERY.md)
+
 ## 历史报告和校准
 
 在历史页下载报告或导入旧版文件。默认按 Windows 用户应用数据目录或 Linux XDG 数据目录保存。使用 `--config-dir` 时保存在所选目录内。 [报告](PERSISTENT_REPORTS.md) · [校准](CALIBRATION_LAB.md)

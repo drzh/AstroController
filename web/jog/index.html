@@ -47,6 +47,7 @@
   <div class="row"><h2 data-i="north"></h2><select id="stage" aria-label="实机时限 / Live limit">
    <option value="30">30 s</option><option value="60">60 s</option>
    <option value="120">120 s</option><option value="300">300 s</option>
+   <option disabled>600 / 900 / 1800 / 3600 s · Lab</option>
   </select></div>
   <div class="row"><select id="profile" aria-label="速率 / Rate"></select><output id="word"></output></div>
   <div class="row" id="trackRate"><button id="calibrationPlan" data-i="calibrationTitle" disabled></button><b>RA +15.041067″/s · DEC 0</b></div>
@@ -56,7 +57,7 @@
    <div class="row"><span data-i="afterDelta"></span><output id="driftCounts">—</output></div>
    <div class="row"><span data-i="estimate"></span><output id="estimate">—</output></div>
   </div>
-  <div class="row"><span data-i="steady"></span><output id="liveFit"></output></div>
+  <div class="row"><output id="linkHealth"></output><output id="liveFit"></output></div>
   <button class="primary" id="startTrack" disabled data-i="startTrack"></button>
  </section>
  <section id="zeroPanel" hidden>
@@ -193,8 +194,9 @@
  </div>
  <output id="auxPreview"></output>
  <div class="row">
-  <select id="duration" aria-label="s"><option>30</option><option>60</option><option>300</option><option>600</option><option>1800</option><option value="0" data-i="continuous"></option></select>
+  <select id="duration" aria-label="s"><option>30</option><option>60</option><option>120</option><option>300</option><option>600</option><option>900</option><option>1800</option><option>3600</option><option value="0" data-i="boundedDuration"></option></select>
   <span id="durationUnit" data-i="seconds"></span>
+  <label><input type="checkbox" id="labRecovery"><span data-i="simRecovery"></span></label>
   <button id="labFault" data-i="loseLink" hidden></button>
   <button id="reconnectLab" data-i="checkLab" hidden></button>
   <button id="labStart" class="primary" data-i="simulate"></button>

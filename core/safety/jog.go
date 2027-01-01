@@ -61,6 +61,7 @@ func firmwareIssue(axis mount.Axis, elapsed time.Duration, err error) *FirmwareI
 }
 
 type JogState struct {
+	Health                      *CommunicationHealth  `json:"communicationHealth,omitempty"`
 	StopVerification            *StopVerification     `json:"stopVerification,omitempty"`
 	TransactionGeneration       uint64                `json:"transactionGeneration,omitempty"`
 	Diagnostics                 *Diagnostics          `json:"diagnostics,omitempty"`
@@ -94,12 +95,15 @@ type JogState struct {
 }
 
 type jogControl struct {
+	now              Clock
+	monitor          communicationMonitor
 	setInterlock     func(bool) error
 	reportEvent      func(JogState, string)
 	reportDiagnostic func(DiagnosticRead)
 	state            JogState
 	open             OpenJog
 	openDiagnostics  OpenDiagnostics
+	stopRecoveryWait func(context.Context, time.Duration) bool
 	run              *jogRun
 	closed           bool
 }
@@ -114,7 +118,7 @@ var ErrJog = errors.New("jog rejected")
 
 // NewJog owns one mutually exclusive manual, zero or sidereal round.
 func NewJog(now Clock, open OpenJog) *Supervisor {
-	return &Supervisor{now: now, jog: &jogControl{open: open, state: JogState{Phase: "locked", Motion: "UNKNOWN", Generation: 1}}}
+	return &Supervisor{now: now, jog: &jogControl{open: open, now: now, state: JogState{Phase: "locked", Motion: "UNKNOWN", Generation: 1}}}
 }
 
 // ConfigureJogInterlock is called before serving the first connection.
@@ -133,6 +137,8 @@ func (s *Supervisor) ConfigureJogReports(state func(JogState, string), diagnosti
 }
 
 func (j *jogControl) report(kind string) {
+	health := j.monitor.snapshot(j.state, j.now())
+	j.state.Health = &health
 	if j.reportEvent != nil {
 		j.reportEvent(j.state, kind)
 	}
@@ -161,6 +167,12 @@ func (s *Supervisor) haltJogLocked(reason string) {
 	}
 	// Repeated STOP events (including a physical B plus its WebView event)
 	// must not interrupt post-stop reads or close the stop channel twice.
+	if j.state.Phase == "recovering" || (j.state.StopVerification != nil && j.state.StopVerification.Recovery != nil) {
+		if reason == "closed" || reason == "stop" || reason == "interrupt" {
+			j.run.cancel()
+		}
+		return
+	}
 	post := j.state.Phase == "measuring" || j.state.Phase == "observing" || j.state.Phase == "sampling"
 	if post && !j.state.TrackingZero {
 		if reason == "closed" {
@@ -280,6 +292,7 @@ func (s *Supervisor) JogInput(in JogInput) error {
 		}
 		j.state = JogState{TransactionGeneration: j.state.Generation + 1, Phase: "checking", RateProfile: in.RateProfile, Seconds: in.Seconds, TrackingZero: trackingZero, Sidereal: sidereal, Rate: in.Rate, ArmedAt: now.UnixMilli(), Generation: j.state.Generation + 1, Motion: "UNKNOWN"}
 		j.run = run
+		j.monitor = communicationMonitor{}
 		j.report("begin")
 		go s.jogWorker(ctx, run, trackingZero, sidereal, in.Seconds)
 		go s.jogWatch(run)
@@ -420,10 +433,13 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 	if err != nil {
 		return
 	}
-	defer func() {
-		dev.Close()
-		frames = dev.Frames()
-	}()
+	closeMotion := func() {
+		if frames == nil {
+			dev.Close()
+			frames = append([]mount.JogFrame{}, dev.Frames()...)
+		}
+	}
+	defer closeMotion()
 	for _, axis := range []mount.Axis{mount.RA, mount.DEC} {
 		if ctx.Err() != nil {
 			return
@@ -567,6 +583,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 			}
 			if s.jog.state.Phase == "tracking" || s.jog.state.Phase == "stopping" {
 				s.jog.state.Result = snapshot
+				s.jog.report("tracking_telemetry")
 			}
 		}
 		result = dev.SiderealNorth(trial, run.stop, started)
@@ -602,11 +619,7 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 		reason = "limit"
 	}
 	s.haltJogLocked(reason)
-	postBudget := 6 * time.Second
-	if sidereal {
-		postBudget = 46 * time.Second // Up to ten 3 s reads plus the observation window.
-	}
-	post, cancelPost := context.WithTimeout(context.Background(), postBudget)
+	post, cancelPost := context.WithCancel(context.Background())
 	defer cancelPost()
 	run.cancel = cancelPost
 	s.jog.state.Phase = "measuring"
@@ -617,9 +630,11 @@ func (s *Supervisor) jogWorker(lifetime context.Context, run *jogRun, trackingZe
 			s.finishVerification("unavailable", s.now())
 			return
 		}
-		s.verifySiderealStop(post, run, dev)
+		s.verifySiderealStop(post, run, dev, closeMotion)
 	} else {
-		s.readPositions(post, dev, afterZero, axis)
+		read, cancel := context.WithTimeout(post, 6*time.Second)
+		defer cancel()
+		s.readPositions(read, dev, afterZero, axis)
 	}
 }
 

@@ -22,7 +22,7 @@ export function preview(mode,multiplier,south){
 
 export class Trial {
  constructor(seconds,now,manual="",cfg={mode:"sidereal",multiplier:1,south:false}){
-  if(manual ? !(directions[manual] && seconds===10) : ![0,30,60,300,600,1800].includes(seconds))throw RangeError('duration')
+  if(manual ? !(directions[manual] && seconds===10) : ![0,30,60,120,300,600,900,1800,3600].includes(seconds))throw RangeError('duration')
   this.seconds=seconds
   this.start=now
   this.phase='tracking'
@@ -48,6 +48,10 @@ export class Trial {
   })
   this.counts=next
   this.elapsed=t
+  if(t===this.unobservedAt){
+   this.missingSamples=(this.missingSamples||0)+1
+   return
+  }
   if(this.samples.length>=7200){
    this.samples.splice(1,1)
    this.omitted=(this.omitted||0)+1
@@ -57,9 +61,10 @@ export class Trial {
  tick(now,stop=false){
   const t=(now-this.start)/1000
   if(this.phase==='tracking'){
-   const end=Math.min(t,this.seconds || Infinity)
+   const duration=this.seconds||3600
+   const end=Math.min(t,duration)
    for(let s=Math.floor(this.elapsed??-1)+1;s<=end;s++)this.sample(s)
-   if(stop || (this.seconds && t>=this.seconds)){
+   if(stop || t>=duration){
     if(this.elapsed!==end)this.sample(end)
     this.phase='observing'
     this.reason=stop?'stop':'limit'
@@ -101,6 +106,9 @@ export class Session {
    trial.sample(0)
   }
   this.trial=trial
+  this.samplePolicy=cfg?.boundedRecovery?'bounded_sample_recovery':'strict_safety'
+  this.lastFailure=null
+  this.sampleRecoveryUsed=false
   this.phase=manual?'jogging':'tracking'
   this.last=now
   this.event(now,manual || 'start')
@@ -116,12 +124,34 @@ export class Session {
   }else if(['tracking','jogging'].includes(this.phase)){
    if(now-this.last>500)return this.fault(now,'timeout')
    this.last=now
+   if(this.lastFailure?.status==='timeout' && now>=this.lastFailure.deadline){this.stop(now,'sample_timeout');return}
    this.trial.tick(now)
    if(this.trial.phase==='observing'){
     this.phase='observing'
     this.event(now,'limit')
    }
   }
+ }
+ // Offline only: model one missing sample and one bounded read-only
+ // observation. The drive clock, lease and original duration never restart.
+ sampleTimeout(now){
+  if(this.phase!=='tracking')return false
+  if(this.samplePolicy!=='bounded_sample_recovery'||this.sampleRecoveryUsed){
+   this.stop(now,'sample_timeout')
+   return false
+  }
+  this.lastFailure={at:now,deadline:now+500,status:'timeout',policy:this.samplePolicy}
+  this.sampleRecoveryUsed=true
+  this.trial.unobservedAt=Math.floor((now-this.trial.start)/1000)+1
+  this.event(now,'sample_timeout')
+  return true
+ }
+ sampleRecovered(now){
+  const fail=this.lastFailure
+  if(this.phase!=='tracking'||fail?.status!=='timeout'||now>=fail.deadline||now-this.last>500)return false
+  this.lastFailure={...fail,status:'recovered',recoveredAt:now}
+  this.event(now,'sample_recovered')
+  return true
  }
  fault(now,kind){
   if(!['tracking','jogging'].includes(this.phase))return

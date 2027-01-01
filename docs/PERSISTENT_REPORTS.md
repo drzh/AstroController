@@ -1,5 +1,9 @@
 # 报告自动保存与恢复 · v0.7.9
 
+## v0.8.0
+
+历史报告附带通信健康、采样缺失、代次、观察空窗及恢复尝试。CSV 用独立行保留恢复原始信息与各方法速率及误差。 [通信字段](COMMUNICATION_HEALTH.md)
+
 | 平台 | 持久化目录 |
 |---|---|
 | Android Jog | `filesDir/jog/reports`，属于 `org.astrocontroller.demo.jog` 私有数据 |

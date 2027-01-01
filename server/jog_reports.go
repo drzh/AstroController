@@ -337,7 +337,7 @@ func classifyReport(raw []byte) (reportMeta, error) {
 		return reportMeta{}, err
 	}
 	switch fields.Version {
-	case "0.7.3", "0.7.4", "0.7.5", "0.7.6", "0.7.7", "0.7.8", "0.7.9":
+	case "0.7.3", "0.7.4", "0.7.5", "0.7.6", "0.7.7", "0.7.8", "0.7.9", "0.8.0":
 	default:
 		return reportMeta{}, errors.New("unsupported version")
 	}
@@ -558,15 +558,38 @@ func writeHistoryCSV(w io.Writer, meta reportMeta, raw []byte, events []json.Raw
 	encoded, _ := json.Marshal(meta)
 	_ = out.Write([]string{"report", "", "", "", "", "", safeCSVText(meta.Status), string(encoded)})
 	var st struct {
-		Result           mount.JogResult          `json:"result"`
-		StopVerification *safety.StopVerification `json:"stopVerification"`
-		Trace            []mount.JogFrame         `json:"trace"`
+		Health           *safety.CommunicationHealth `json:"communicationHealth"`
+		Stats            *trackingStats              `json:"trackingStats"`
+		Result           mount.JogResult             `json:"result"`
+		StopVerification *safety.StopVerification    `json:"stopVerification"`
+		Trace            []mount.JogFrame            `json:"trace"`
 	}
 	if json.Unmarshal(raw, &st) == nil {
+		if st.Health != nil {
+			data, _ := json.Marshal(st.Health)
+			_ = out.Write([]string{"communication_health", "", "", "", "", "", st.Health.State, string(data)})
+		}
+		if st.Result.SampleIssues != nil {
+			for _, miss := range *st.Result.SampleIssues {
+				data, _ := json.Marshal(miss)
+				_ = out.Write([]string{"sample_issue", miss.Axis, strconv.FormatInt(miss.RequestAt, 10), "", "", "", miss.Status, string(data)})
+			}
+		}
+		if st.Stats != nil {
+			for _, fit := range st.Stats.Fits {
+				data, _ := json.Marshal(fit)
+				_ = out.Write([]string{"rate_estimate", "", "", "", "", "", fit.Method, string(data)})
+			}
+		}
+		if st.StopVerification != nil && st.StopVerification.Recovery != nil {
+			data, _ := json.Marshal(st.StopVerification.Recovery)
+			_ = out.Write([]string{"stop_recovery", "", "", "", "", "", st.StopVerification.Recovery.Outcome, string(data)})
+		}
 		if st.Result.Samples != nil {
 			for _, p := range *st.Result.Samples {
+				data, _ := json.Marshal(p)
 				_ = out.Write([]string{"position", p.Axis, strconv.FormatInt(p.RequestMS, 10), strconv.FormatInt(p.At, 10),
-					strconv.FormatInt(p.RTTMS, 10), strconv.FormatUint(uint64(p.Count), 10), "", ""})
+					strconv.FormatInt(p.RTTMS, 10), strconv.FormatUint(uint64(p.Count), 10), p.Status, string(data)})
 			}
 		}
 		if st.StopVerification != nil {

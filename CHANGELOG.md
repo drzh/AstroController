@@ -1,5 +1,11 @@
 # AstroController
 
+## v0.8.0 · 2026-12-31
+
+- Recover interrupted post-stop read-only checks on a fresh link after trusted zero acknowledgements.
+- Track recent communication health, missing samples and recovery evidence in Jog reports.
+- Report calibration errors per estimator and exercise longer trials in the offline Lab.
+
 ## v0.7.9 · 2026-12-31
 
 - Journal and save Jog reports automatically. Review, import, compare and export from persistent history.

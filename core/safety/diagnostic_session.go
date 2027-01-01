@@ -40,24 +40,32 @@ func (s *diagnosticSession) disconnect() {
 	}
 }
 
-func (s *diagnosticSession) connect(ctx context.Context) error {
+func dialDiagnostic(ctx context.Context, open OpenDiagnostics) (mount.DiagnosticProbe, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	dial, cancel := context.WithTimeout(ctx, diagnosticsDialTimeout)
 	defer cancel()
-	link, err := s.open(dial)
-	if err == nil && dial.Err() != nil {
+	link, err := open(dial)
+	if err == nil {
 		err = dial.Err()
 	}
 	if err != nil {
 		if link != nil {
 			link.Close()
 		}
-		return err
+		return nil, err
 	}
 	if link == nil {
-		return errors.New("missing diagnostic connection")
+		return nil, errors.New("missing diagnostic connection")
+	}
+	return link, nil
+}
+
+func (s *diagnosticSession) connect(ctx context.Context) error {
+	link, err := dialDiagnostic(ctx, s.open)
+	if err != nil {
+		return err
 	}
 	s.link = link
 	s.report.ConnectionGeneration++
